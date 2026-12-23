@@ -9,7 +9,7 @@ import org.jetbrains.compose.resources.DrawableResource
 import androidx.compose.foundation.Image
 import org.jetbrains.compose.resources.stringResource
 import androidx.compose.runtime.collectAsState
-import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -228,7 +228,7 @@ fun HomeScreen(
             },
         ) {
             if (title != null) {
-                item { HomeTitle(title, replayYear) }
+                item { HomeTitle(title) }
             }
             if (!signedIn && onSignIn != null) {
                 item {
@@ -378,7 +378,7 @@ private fun HomeChipItem(title: String, selected: Boolean, onClick: () -> Unit) 
             .clip(ChipShape)
             .background(fill)
             .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 8.dp),
+            .padding(horizontal = 16.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
@@ -390,7 +390,7 @@ private fun HomeChipItem(title: String, selected: Boolean, onClick: () -> Unit) 
     }
 }
 
-private val ChipShape = RoundedCornerShape(8.dp)
+private val ChipShape = RoundedCornerShape(percent = 50)
 private val CHIP_SPACING = 8.dp
 /** The unselected chip's fill: the page's ink, faint enough to sit on the backdrop. */
 private const val CHIP_FILL_ALPHA = 0.1f
@@ -661,57 +661,21 @@ fun CompactTrackRow(
     }
 }
 
-/**
- * Listen now's large heading, with the wordmark stacked above it.
- *
- * Only the home tab carries it — the top bar no longer shows the logo, so this
- * is where the app's mark lives. Its height is taken from the heading's own
- * font size rather than a fixed dp, so the two keep their proportion under the
- * system font scale.
- */
 @Composable
-private fun HomeTitle(
-    title: String,
-    replayYear: ReplayYearBadge? = null,
-    modifier: Modifier = Modifier,
-) {
-    val style = MaterialTheme.typography.displayLarge
-    val logoHeight = with(LocalDensity.current) { (style.fontSize * LOGO_TO_FONT).toDp() }
-    Column(modifier = modifier.padding(horizontal = PAGE_GUTTER, vertical = 8.dp)) {
-        // The wordmark, and the year story's button right after it when there
-        // is a year to tell. Sized off the wordmark so the two keep their
-        // proportion under the system font scale.
-        Row(
-            modifier = Modifier.padding(bottom = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(
-                painter = painterResource(Res.drawable.ic_logo),
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onBackground,
-                modifier = Modifier
-                    .height(logoHeight)
-                    .aspectRatio(LOGO_ASPECT),
-            )
-            if (replayYear != null) {
-                Spacer(Modifier.width(14.dp))
-                ReplayYearButton(replayYear, height = logoHeight * 0.68f)
-            }
-        }
-        // "Listen now" is hidden for now; the wordmark above stays.
-        // Text(
-        //     text = title,
-        //     style = style,
-        //     color = MaterialTheme.colorScheme.onBackground,
-        // )
-    }
+private fun HomeTitle(title: String) {
+    Text(
+        text = title,
+        modifier = Modifier.fillMaxWidth()
+            .padding(horizontal = PAGE_GUTTER)
+            .padding(top = 6.dp, bottom = 16.dp),
+        style = MaterialTheme.typography.headlineMedium,
+        fontWeight = FontWeight.Bold,
+        letterSpacing = (-0.6).sp,
+        color = MaterialTheme.colorScheme.onSurface,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+    )
 }
-
-/** The wordmark's height against the heading's font size. */
-private const val LOGO_TO_FONT = 0.9f
-
-/** ic_logo's viewport, 730 x 484. */
-private const val LOGO_ASPECT = 730f / 484f
 
 /** Home's section headings, big and bold as on Apple Music's Home. */
 @Composable

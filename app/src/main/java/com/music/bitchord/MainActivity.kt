@@ -958,7 +958,10 @@ private fun BitChordApp(
      * a beat before the popup does — they're one piece of news, and staggering
      * them made the top bar look like it had caught something the app hadn't.
      */
-    val updateNotice = updateAvailable
+    // Do not offer an upstream BitChord APK as a Freedom Music update.
+    val updateNotice = updateAvailable?.takeIf {
+        it.releaseUrl.startsWith("https://github.com/rineostorein-max/BitChord/releases/")
+    }
 
     LaunchedEffect(updateNotice) {
         if (updateNotice != null && !updateDialogShown) {
@@ -2594,19 +2597,6 @@ private fun BitChordApp(
     val replayYear = com.music.bitchord.ui.replay.year.rememberReplayYear(
         active = selectedTab == TAB_HOME || yearStoryOpen,
     )
-    val replayYearDescription = replayYear?.let {
-        stringResource(R.string.replay_year_open, it.year.toString())
-    }
-    val replayYearBadge = remember(replayYear, replayYearDescription) {
-        replayYear?.let { year ->
-            com.music.bitchord.ui.screens.ReplayYearBadge(
-                year = year.year,
-                artworkUrl = year.data.summary.songs.firstOrNull()?.song?.thumbnailUrl,
-                contentDescription = replayYearDescription.orEmpty(),
-                onOpen = { yearStoryOpen = true },
-            )
-        }
-    }
     // The story has its own soundtrack: whatever was playing stops for it, and
     // stays stopped after, rather than coming back in under the last card.
     LaunchedEffect(yearStoryOpen) { if (yearStoryOpen) controller?.pause() }
@@ -3635,7 +3625,7 @@ private fun BitChordApp(
                                     listState = homeListState,
                                     currentSong = player.song,
                                     isPlaying = player.isPlaying,
-                                    title = stringResource(R.string.listen_now),
+                    title = stringResource(R.string.app_name),
                                     signedIn = signedIn,
                     onSignIn = null,
                                     onItemClick = { item, shelfTitle ->
@@ -3675,7 +3665,7 @@ private fun BitChordApp(
                                         scope.launch { homeListState.scrollToItem(0) }
                                     },
                                     recentlyPlayedLoading = homeRecentlyPlayedLoading && !hideRecents,
-                                    topPicks = topPicks,
+                    topPicks = topPicks?.filterNot { it.kind == TopPickKind.MOOD },
                                     topPicksLoading = topPicksLoading,
                                     listenerName = account?.name,
                                     // Neither shelf is drawn without its callback.
@@ -3684,7 +3674,6 @@ private fun BitChordApp(
                                     onMoodsShowAll = { navigator.push(AppRoute.Moods) },
                                     // Nothing on Home is seen while the greeting covers it.
                                     artworkMotion = artworkMotion,
-                                    replayYear = replayYearBadge,
                                     homeLayout = homeLayout,
                                     onTopPickLongPress = { pick ->
                                         pick.browseId?.let { browseId ->
@@ -4072,7 +4061,8 @@ private fun BitChordApp(
                                 detail != null && detailActiveShelf != null -> detailActiveShelf?.title.orEmpty()
                                 detail != null -> detail.title
                                 selectedMoodGenre != null -> selectedMoodGenre?.title.orEmpty()
-                                else -> tabs[selectedTab].let {
+                            selectedTab == TAB_HOME -> stringResource(R.string.app_name)
+                            else -> tabs[selectedTab].let {
                                     if (it.label == "Play") stringResource(R.string.listen_now) else it.label
                                 }
                             }
