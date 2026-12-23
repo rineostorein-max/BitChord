@@ -992,7 +992,9 @@ fun NowPlayingScreen(
     onLiveCanvasChanged: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
-    val cleanLyrics = remember(lyrics) { lyrics?.map { it.normalizedMalayalam() } }
+    val cleanLyrics = remember(song.videoId, lyrics) {
+        lyrics?.map { it.normalizedMalayalam() }?.sortedBy { it.timeMs }
+    }
     val density = LocalDensity.current
     val haptics = rememberHaptics()
 

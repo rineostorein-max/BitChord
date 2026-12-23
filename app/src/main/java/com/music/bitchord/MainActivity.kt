@@ -11,6 +11,7 @@ import android.os.Bundle
 import android.view.KeyEvent
 import android.view.View
 import android.widget.Toast
+import androidx.compose.ui.draw.blur
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -925,7 +926,11 @@ private fun BitChordApp(
         val loaded = visibleHomeState as? UiState.Success
         if (loaded != null && loaded.data.isNotEmpty()) previousHome = loaded
     }
-    val stableHome = if (visibleHomeState is UiState.Loading) previousHome ?: visibleHomeState else visibleHomeState
+    val stableHome = when {
+        visibleHomeState is UiState.Loading -> previousHome ?: visibleHomeState
+        visibleHomeState is UiState.Success && visibleHomeState.data.isEmpty() -> previousHome ?: visibleHomeState
+        else -> visibleHomeState
+    }
     val homeLoadingMore by viewModel.homeLoadingMore.collectAsStateWithLifecycle()
     val homeChips by viewModel.homeChips.collectAsStateWithLifecycle()
     val selectedHomeChip by viewModel.selectedHomeChip.collectAsStateWithLifecycle()
@@ -3079,9 +3084,12 @@ private fun BitChordApp(
         // and Box are, this page area inlined into BitChordApp put its bytecode
         // past the JVM's 64KB method limit ("Method too large") under Kotlin 2.4.
         Isolated {
+            var showInfo by remember(selectedTab, route, detail) { mutableStateOf(false) }
+            Box(Modifier.fillMaxSize()) {
             Row(
                 Modifier
                     .fillMaxSize()
+                    .then(if (showInfo) Modifier.blur(18.dp) else Modifier)
                     .snapshotBackdropSource(pageBackdrop, floor = MaterialTheme.colorScheme.background),
             ) {
                 Box(Modifier.weight(1f).fillMaxHeight()) {
@@ -3650,7 +3658,9 @@ private fun BitChordApp(
                             playFrom(songs, index, QueueSource("Offline songs", PlaybackSourceType.HOME))
                         }, openSongMenu)
                     } else HomeScreen(
-                        suggestions = if (selectedHomeChip == null) rememberFreedomSuggestions(stableHome, player.song?.videoId) else emptyList(),
+                                    suggestions = if (selectedHomeChip == null) rememberFreedomSuggestions(
+                                        stableHome, player.song?.videoId, MainViewModel.Feed.HOME in refreshing
+                                    ) else emptyList(),
                                     state = if (selectedHomeChip != null) visibleHomeChipFeed else stableHome,
                                     listState = homeListState,
                                     currentSong = player.song,
@@ -4019,7 +4029,9 @@ private fun BitChordApp(
                                 (header * fadeRamp)).coerceIn(0f, 1f)
                         }
                     }
-                    if (reduceDynamicBlur || !glassActive || !progressiveBlur) {
+                    if (route == null && detail == null && selectedTab == TAB_LIBRARY && selectedMoodGenre == null) {
+                // Library supplies its own pinned glass headers.
+            } else if (reduceDynamicBlur || !glassActive || !progressiveBlur) {
                         BottomFadeScrim(
                             pageColor = chromePageColor,
                             modifier = Modifier
@@ -4037,8 +4049,8 @@ private fun BitChordApp(
                         )
                     }
 
-        if (homeHeadingVisible) FreedomHomeBar()
-            if (!(route == null && detail == null && selectedTab == TAB_LIBRARY && selectedMoodGenre == null)) FrostedTopBar(
+                if (homeHeadingVisible) FreedomHomeBar { showInfo = true }
+                else if (!(route == null && detail == null && selectedTab == TAB_LIBRARY && selectedMoodGenre == null)) FrostedTopBar(
                         title = when (route) {
                             AppRoute.Spotify -> stringResource(R.string.spotify)
                             AppRoute.Downloads -> stringResource(R.string.downloads)
@@ -4491,6 +4503,8 @@ private fun BitChordApp(
                     }
                 }
 
+            }
+                if (showInfo) FreedomInfo { showInfo = false }
             }
         }
 

@@ -246,6 +246,29 @@ fun HomeScreen(
                 contentPadding
             },
         ) {
+            if (fridayHome) {
+                // Keep the same feed structure through first load, refresh and paging.
+                if (onChipSelect != null && chips.isNotEmpty()) {
+                    item(key = "home-chips") { HomeChipRow(chips, selectedChip, onChipSelect) }
+                }
+                when (state) {
+                    is UiState.Success -> {
+                        if (chipFeed && state.data.isEmpty()) {
+                            item { MessageState(stringResource(Res.string.home_chip_empty)) }
+                        }
+                        fridayFeed(fridayRows, fridayTracks, currentSong, isPlaying, onItemClick, onItemLongPress, suggestions)
+                    }
+                    is UiState.Error -> item {
+                        MessageState(state.message, actionLabel = stringResource(Res.string.retry), onAction = onRetry)
+                    }
+                    is UiState.Loading -> item(key = "friday-loading") {
+                        Box(Modifier.fillMaxWidth().height(180.dp), contentAlignment = Alignment.Center) {
+                            androidx.compose.material3.CircularProgressIndicator()
+                        }
+                    }
+                }
+                return@LazyColumn
+            }
             if (title != null) {
                 item { HomeTitle(title) }
             }
@@ -267,13 +290,13 @@ fun HomeScreen(
             }
             // Speed dial leads Home once the feed lands (see
             // [withSpeedDialLeading]), so its grid holds that place meanwhile.
-            if (!fridayHome && state is UiState.Loading && speedDialOn && !chipFeed) {
+            if (state is UiState.Loading && speedDialOn && !chipFeed) {
                 speedDialSkeleton()
             }
             // Top Picks can paint before the feed lands. Once it has, every
             // row — Top Picks, moods and shelves alike — is drawn in the
             // listener's own order by [homeRows].
-            if (!fridayHome && state !is UiState.Success && onTopPickClick != null && !chipFeed &&
+            if (state !is UiState.Success && onTopPickClick != null && !chipFeed &&
                 homeLayout.isVisible(HomeLayout.TOP_PICKS)
             ) {
                 when {
@@ -290,22 +313,16 @@ fun HomeScreen(
             }
             when (state) {
                 is UiState.Loading -> {
-                        if (fridayHome) {
-                            item(key = "friday-loading") {
-                                Box(Modifier.fillMaxWidth().height(180.dp), contentAlignment = Alignment.Center) {
-                                    androidx.compose.material3.CircularProgressIndicator()
-                                }
-                            }
-                        } else if (recentlyPlayedLoading && !chipFeed) {
+                    if (recentlyPlayedLoading && !chipFeed) {
                         recentlyPlayedSkeleton()
                     }
-                        if (!fridayHome) feedSkeleton()
+                        feedSkeleton()
                 }
                 is UiState.Error -> item {
                     MessageState(state.message, actionLabel = stringResource(Res.string.retry), onAction = onRetry)
                 }
                 is UiState.Success -> {
-                        if (!fridayHome && recentlyPlayedLoading && !chipFeed) {
+                        if (recentlyPlayedLoading && !chipFeed) {
                         recentlyPlayedSkeleton()
                     }
                     if (chipFeed && state.data.isEmpty()) {
@@ -314,9 +331,7 @@ fun HomeScreen(
                     // A chip's feed is YouTube's category page: the page's own
                     // rows step aside, and the listener's Home order is not
                     // imposed on shelves it was never arranged for.
-                    if (fridayHome) {
-                            fridayFeed(fridayRows, fridayTracks, currentSong, isPlaying, onItemClick, onItemLongPress, suggestions)
-                    } else homeRows(
+                    homeRows(
                         shelves = state.data,
                         layout = if (chipFeed) HomeLayout.Default else homeLayout,
                         topPicks = topPicks,
@@ -334,7 +349,7 @@ fun HomeScreen(
                         // A chip's feed is YouTube's page, not the listener's Home.
                         speedDialGrid = speedDialOn && !chipFeed,
                     )
-                        if (loadingMore && !fridayHome) feedMoreSkeleton()
+                        if (loadingMore) feedMoreSkeleton()
                 }
             }
         }
@@ -1386,7 +1401,7 @@ private fun FeaturePager(
             val cardHeight = (maxWidth * 0.79f).coerceIn(232.dp, 370.dp)
             HorizontalPager(state = pager, contentPadding = PaddingValues(horizontal = 16.dp),
                 pageSpacing = 8.dp, modifier = Modifier.fillMaxWidth().height(cardHeight)) { index ->
-                val track = tracks[index]
+                val track = tracks.getOrNull(index) ?: return@HorizontalPager
                 val active = matches(track) && playing
                 Box(Modifier.fillMaxSize().clip(shape).background(MaterialTheme.colorScheme.surfaceVariant)
                     .border(1.dp, Color.White.copy(alpha = 0.17f), shape)

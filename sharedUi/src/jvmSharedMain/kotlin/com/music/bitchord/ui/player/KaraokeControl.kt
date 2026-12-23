@@ -77,11 +77,7 @@ import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 import kotlin.math.roundToInt
 
-/**
- * The lyrics view's buttons, one side at a time. With Karaoke off in Settings it is the
- * layout from before Karaoke: romanization on the left, translation on the right. With it
- * on, the two that change how the words read share the left and the mic has the right.
- */
+/** Keep the original lyric text in both layouts. */
 @Composable
 internal fun LyricsToggles(
     translation: LyricsTranslationUi,
@@ -91,31 +87,7 @@ internal fun LyricsToggles(
     enabled: Boolean = true,
     onKaraokeTouch: () -> Unit = {},
 ) {
-    val hasLyrics = enabled && !lyrics.isNullOrEmpty()
-    val translate = @Composable {
-        TranslationToggleButton(
-            state = translation.translationState,
-            showingTranslation = translation.showingTranslation,
-            enabled = hasLyrics,
-            onClick = translation.toggleTranslation,
-        )
-    }
-    when {
-        left -> Row(verticalAlignment = Alignment.Top) {
-            RomanizationToggleButton(
-                state = translation.romanizationState,
-                showingRomanization = translation.showingRomanization,
-                enabled = hasLyrics,
-                onClick = translation.toggleRomanization,
-            )
-            if (karaoke) {
-                Spacer(Modifier.width(8.dp))
-                translate()
-            }
-        }
-        karaoke -> KaraokeControl(enabled = enabled, onTouch = onKaraokeTouch)
-        else -> translate()
-    }
+    if (!left && karaoke) KaraokeControl(enabled = enabled, onTouch = onKaraokeTouch)
 }
 
 /**

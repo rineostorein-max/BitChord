@@ -74,14 +74,19 @@ internal fun rememberFreedomNetwork(): Boolean {
 // The local listening window follows YumaPlayer's HomeLocalRecommendationsUseCase.
 // Rank only songs in the user's existing home feed. No additional network requests.
 @Composable
-internal fun rememberFreedomSuggestions(feed: UiState<List<HomeShelf>>, current: String?): List<ShelfItem> {
+internal fun rememberFreedomSuggestions(feed: UiState<List<HomeShelf>>, current: String?, refreshing: Boolean): List<ShelfItem> {
     val shelves = (feed as? UiState.Success)?.data.orEmpty()
-    val profile by produceState<com.music.bitchord.data.stats.ReplaySummary?>(null, current, shelves.firstOrNull()?.title) {
-        value = runCatching {
-            ListeningStats.summary(ReplayPeriod.THIS_WEEK).takeIf { it.songs.isNotEmpty() }
-                ?: ListeningStats.summary(ReplayPeriod.THIS_MONTH).takeIf { it.songs.isNotEmpty() }
-                ?: ListeningStats.summary(ReplayPeriod.ALL_TIME)
-        }.getOrNull()
+    val profile by produceState<com.music.bitchord.data.stats.ReplaySummary?>(null, current, refreshing) {
+        if (!refreshing) {
+            val latest = withContext(Dispatchers.IO) {
+                runCatching {
+                    ListeningStats.summary(ReplayPeriod.THIS_WEEK).takeIf { it.songs.size >= 5 }
+                        ?: ListeningStats.summary(ReplayPeriod.THIS_MONTH).takeIf { it.songs.isNotEmpty() }
+                        ?: ListeningStats.summary(ReplayPeriod.ALL_TIME)
+                }.getOrNull()
+            }
+            if (latest != null) value = latest
+        }
     }
     val taste = profile ?: return emptyList()
     val result by produceState<List<ShelfItem>>(emptyList(), shelves, taste, current) {
@@ -93,14 +98,23 @@ internal fun rememberFreedomSuggestions(feed: UiState<List<HomeShelf>>, current:
             val bySong = shelves.flatMap { shelf -> shelf.items.mapNotNull { song ->
                 song.videoId?.let { it to shelf.title.lowercase() }
             } }.groupBy({ it.first }, { it.second })
-            fun categoryText(text: String) = if (text.any { it.code in 0x0D00..0x0D7F }) text + " malayalam" else text
-            val affinity = categories.associateWith { tag ->
-                taste.songs.filter {
-                    categoryText(it.song.title + " " + it.song.albumName.orEmpty() + " " +
-                        bySong[it.song.videoId].orEmpty().joinToString(" ")).contains(tag, true)
-                }
-                    .sumOf { played[it.song.videoId] ?: 0.0 }
+            fun categoryText(text: String) = buildString {
+                append(text.lowercase())
+                if (text.any { it.code in 0x0D00..0x0D7F }) append(" malayalam")
+                if (text.any { it.code in 0x0B80..0x0BFF }) append(" tamil")
+                if (text.any { it.code in 0x0C00..0x0C7F }) append(" telugu")
+                if (text.any { it.code in 0x0C80..0x0CFF }) append(" kannada")
             }
+            val labels = taste.songs.map { entry ->
+                val song = entry.song
+                categoryText(listOf(song.title, song.albumName.orEmpty(), song.artist,
+                    bySong[song.videoId].orEmpty().joinToString(" ")).joinToString(" ")) to
+                    (played[song.videoId] ?: 0.0)
+            }
+            val affinity = (categories + genres).distinct().associateWith { tag ->
+                labels.sumOf { (label, weight) -> if (label.contains(tag)) weight else 0.0 }
+            }.filterValues { it > 0.0 }.entries.sortedByDescending { it.value }.take(5)
+            val maximum = affinity.firstOrNull()?.value ?: 1.0
             shelves.flatMap { shelf ->
                 val caption = (shelf.title + " " + shelf.subtitle).lowercase()
                 val overlap = shelf.items.sumOf { it.videoId?.let { id -> played[id] } ?: 0.0 }
@@ -110,10 +124,11 @@ internal fun rememberFreedomSuggestions(feed: UiState<List<HomeShelf>>, current:
                     val label = categoryText(caption + " " + item.title.lowercase() + " " + item.subtitle.lowercase())
                     val genre = genres.indexOfFirst { label.contains(it) }
                     val artist = performers.indexOfFirst { item.subtitle.contains(it, true) }
-                    val score = overlap.coerceAtMost(30.0) + (if (genre >= 0) 42 - genre * 4 else 0) +
-                        (if (artist >= 0) 22 - artist else 0) +
-                        affinity.filterKeys { label.contains(it) }.values.sum().coerceAtMost(30.0)
-                    if (score <= 0) null else item to (score * if (id in played) 0.35 else 1.0)
+                    val category = affinity.firstOrNull { label.contains(it.key) }
+                    val score = (category?.let { 100.0 * it.value / maximum } ?: 0.0) +
+                        overlap.coerceAtMost(15.0) + (if (genre >= 0) 48 - genre * 4 else 0) +
+                        (if (artist >= 0) 28 - artist else 0)
+                    if (score <= 0) null else item to (score * if (id in played) 0.55 else 1.0)
                 }
             }.sortedByDescending { it.second }.distinctBy { it.first.videoId }.take(12).map { it.first }
         }
@@ -188,7 +203,9 @@ private fun PlaylistEditor(row: LibraryRow?, initial: String?, cancel: () -> Uni
             image = uri.toString()
         }.onFailure { Toast.makeText(ctx, "Choose a local image", Toast.LENGTH_SHORT).show() }
     }
-    AlertDialog(onDismissRequest = cancel, title = { Text(if (row == null) "Create playlist" else "Edit Playlist") },
+    AlertDialog(onDismissRequest = cancel, title = {
+        if (row == null) LibraryHeader("Create playlist") else Text("Edit Playlist")
+    },
         text = {
             Column {
                 OutlinedTextField(value = name, onValueChange = { name = it }, singleLine = true,
@@ -206,7 +223,7 @@ private fun PlaylistEditor(row: LibraryRow?, initial: String?, cancel: () -> Uni
 }
 
 @Composable
-private fun Modifier.libraryGlass(radius: Int, bright: Boolean = false): Modifier {
+internal fun Modifier.libraryGlass(radius: Int, bright: Boolean = false): Modifier {
     val shape = RoundedCornerShape(radius.dp)
     val surface = if (bright && LocalLiquidGlassEnabled.current && isGlassSupported())
         liquidGlass(shape, surfaceTint = Color(0x44182131)) else this
@@ -327,6 +344,19 @@ internal fun FreedomLibrary(state: LazyListState, padding: PaddingValues, open: 
 }
 
 @Composable
+private fun LibraryHeader(title: String, back: (() -> Unit)? = null) {
+    Box(Modifier.fillMaxWidth().libraryGlass(20, true).heightIn(min = 58.dp),
+        contentAlignment = Alignment.Center) {
+        if (back != null) IconButton(onClick = back, modifier = Modifier.align(Alignment.CenterStart)) {
+            Icon(Icons.Rounded.ArrowBack, "Back", tint = ice)
+        }
+        Text(title, color = ice, fontSize = 21.sp, fontWeight = FontWeight.Bold,
+            modifier = Modifier.padding(horizontal = if (back == null) 8.dp else 44.dp, vertical = 10.dp),
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+    }
+}
+
+@Composable
 internal fun FreedomTracks(section: String, padding: PaddingValues, back: (() -> Unit)?,
     play: (List<Song>, Int) -> Unit, menu: (Song) -> Unit) {
     val context = LocalContext.current.applicationContext
@@ -344,12 +374,15 @@ internal fun FreedomTracks(section: String, padding: PaddingValues, back: (() ->
         }
     }
     val tracks = songs.orEmpty()
-    LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = padding) {
+    val backdrop = rememberLayerBackdrop()
+    Box(Modifier.fillMaxSize()) {
+    LazyColumn(modifier = Modifier.fillMaxSize().layerBackdrop(backdrop),
+        contentPadding = if (back == null) padding else PaddingValues(
+            top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 80.dp,
+            bottom = padding.calculateBottomPadding())) {
         item {
-            Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (back != null) IconButton(onClick = back) { Icon(Icons.Rounded.ArrowBack, "Back", tint = ice) }
-                Text(section, fontWeight = FontWeight.Bold, fontSize = 24.sp, color = ice)
-            }
+            if (back == null) Text(section, fontWeight = FontWeight.Bold, fontSize = 24.sp, color = ice,
+                modifier = Modifier.padding(14.dp))
             if (songs == null) CircularProgressIndicator(Modifier.padding(20.dp))
             else if (tracks.isEmpty()) Text("No songs yet", color = Color.LightGray, modifier = Modifier.padding(20.dp))
         }
@@ -364,5 +397,11 @@ internal fun FreedomTracks(section: String, padding: PaddingValues, back: (() ->
                 IconButton(onClick = { menu(song) }) { Icon(Icons.Rounded.MoreVert, "Song menu", tint = Color.White) }
             }
         }
+    }
+    if (back != null) CompositionLocalProvider(LocalAppBackdrop provides backdrop) {
+        Box(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 12.dp, vertical = 6.dp)) {
+            LibraryHeader(section, back)
+        }
+    }
     }
 }
