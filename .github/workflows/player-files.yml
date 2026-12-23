@@ -13,7 +13,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: Freedom-Music-v1
-          run-id: 51421528034
+          run-id: 51429635395
           github-token: ${{ github.token }}
       - name: Verify APK on emulator
         run: |
@@ -46,7 +46,13 @@ jobs:
           adb shell settings put global animator_duration_scale 0
           adb shell cmd connectivity airplane-mode enable
           adb shell svc wifi disable
-          adb install -g Freedom-Music-v1.0.9.apk
+          adb install -g Freedom-Music-v1.0.10.apk
+          app=in.freedom.music.bitchord
+          month=$(adb shell date +%Y-%m | tr -d '\r')
+          adb shell run-as "$app" mkdir -p files/listening shared_prefs
+          printf '%s' '{"month":"'"$month"'","tracks":[{"id":"yKNxeF4KMsY","title":"Yellow","artist":"Coldplay","ms":2400000,"plays":12}],"artists":[{"name":"Coldplay","ms":2400000,"plays":12}]}' | adb shell -T run-as "$app" tee files/listening/"$month".json >/dev/null
+          adb shell run-as "$app" touch files/test.wav
+          printf '%s' '<map><string name="downloaded_tracks">{"test":"file:///data/user/0/in.freedom.music.bitchord/files/test.wav"}</string><string name="downloaded_tracks_metadata">{"test":{"videoId":"test","title":"Test download","artist":"Example","uri":"file:///data/user/0/in.freedom.music.bitchord/files/test.wav","downloadFormat":"WAV"}}</string></map>' | adb shell -T run-as "$app" tee shared_prefs/bitchord_settings.xml >/dev/null
           sleep 6
           adb shell monkey -p in.freedom.music.bitchord -c android.intent.category.LAUNCHER 1
           mkdir -p checks
@@ -91,47 +97,52 @@ jobs:
           def back():
               shell('input','keyevent',4)
               return dump()
-          nodes=tap(nodes,'About Freedom Music',650,102)
-          print('CHECK info',names(nodes)[:20])
-          shot('info')
-          nodes=back()
-          nodes=tap(nodes,'Settings',620,1430)
-          print('CHECK settings',names(nodes))
-          shot('settings')
-          if 'Downloads' not in names(nodes):
-              shell('input','swipe',350,1250,350,520,420)
-              nodes=dump()
-          nodes=tap(nodes,'Downloads',300,700)
-          print('CHECK downloads',names(nodes)[:32])
-          shot('downloads')
+          print('CHECK offline',names(nodes))
+          shot('offline')
+          nodes=tap(nodes,'Library',355,1440)
+          nodes=tap(nodes,'Offline songs',160,240)
+          print('CHECK library',names(nodes))
+          if 'Download menu' in names(nodes):
+              nodes=tap(nodes,'Download menu',635,252)
+              print('CHECK menu',names(nodes))
+              shot('remove')
+              nodes=tap(nodes,'Remove',525,355)
+              print('CHECK confirm',names(nodes))
+              shot('confirm')
+              nodes=tap(nodes,'Cancel',410,850)
+              print('CHECK cancel',names(nodes))
+              nodes=tap(nodes,'Download menu',635,252)
+              nodes=tap(nodes,'Remove',525,355)
+              nodes=tap(nodes,'Remove',530,830)
+              print('CHECK removed',names(nodes))
           nodes=back()
           nodes=tap(nodes,'Home',100,1440)
           shell('cmd','connectivity','airplane-mode','disable')
           shell('svc','data','enable')
-          time.sleep(14)
+          time.sleep(19)
           nodes=dump()
-          print('CHECK home',names(nodes)[:15])
+          print('CHECK home',[n for n in names(nodes) if n][:26])
           shot('online')
           shell('input','swipe',350,320,350,1280,530)
-          time.sleep(8)
-          print('CHECK refreshed',names(dump())[:15])
+          time.sleep(16)
+          nodes=dump()
+          print('CHECK refreshed',[n for n in names(nodes) if n][:26])
           shot('refresh')
+          nodes=tap(nodes,'Search',250,1420)
+          shell('input','text','coldplay')
+          nodes=dump()
+          print('CHECK suggestions',[n for n in names(nodes) if n][:18])
+          shell('input','keyevent',66)
+          time.sleep(4)
+          nodes=dump()
+          print('CHECK results',[n for n in names(nodes) if n][:24])
+          shot('results')
+          shell('svc','data','disable')
           shell('cmd','connectivity','airplane-mode','enable')
           time.sleep(3)
-          import wave
-          with wave.open('/tmp/PlayerCheck.wav','wb') as w:
-              w.setparams((1,2,16000,0,'NONE',''))
-              w.writeframes(bytes(16000*2*150))
-          sp.check_call(['adb','push','/tmp/PlayerCheck.wav','/sdcard/Music/PlayerCheck.wav'])
-          print(shell('am','broadcast','-a','android.intent.action.MEDIA_SCANNER_SCAN_FILE','-d','file:///sdcard/Music/PlayerCheck.wav'))
-          time.sleep(3)
-          print(shell('am','start','-a','android.intent.action.VIEW','-d','file:///sdcard/Music/PlayerCheck.wav','-t','audio/wav','-p','in.freedom.music.bitchord'))
-          time.sleep(6)
           nodes=dump()
-          if True:
-              if 'Now Playing' in names(nodes):
-                  print('FOOTER',[(n.get('text') or n.get('content-desc'),n.get('bounds')) for n in nodes[-12:]])
-                  shot('player')
+          print('CHECK lost',[n for n in names(nodes) if n][:20])
+          shot('lost')
           import base64,gzip
           open('/tmp/Verse.flac','wb').write(gzip.decompress(base64.b64decode('H4sICOYjLGsAA3NhbXBsZTIuZmxhYwB11FlMVHccxfEroLIIiIpSpTAKVVEZ7iBbkUVBqRZwQ8UFKOtUBEQZETFqghVLQFqjtI0a2lq3iXv0jokaW427sUabSjW08TZaQVM3oohRM/19hxcf7AMzn8ncP3fOOTDmtLxkRVGGGRSDPHkoiqdzu/JU8Q5S3t7bc2D3nPoO64/BuU86xzSvU5TWPnJNWt5yc5TJGG00qWOd5PU++SmtrigusMQvUNVYVTWqarau7dVtNbp2RNcO69ovBl2zyVP3C1075HjPqtsaHY817hwMN3UfPKhrmsFxfr3jysb/uT4ivPt6q+NXyo1+5ia2Rjm703H26HvvNUA+btHigvLCoor4d6PYu266Kr/Km1lm2OOKUA2ATmeF676FzueE7Y+hyw1h2RewZ4uwx2vY647QZoG9bwlve0DXF8LE/dCtQ5jxO3R/LWzLgh5vhA3BsM8DodcU6PlYmG+CXm3CluPQWxeeOAP7nhJu64A+J4Qv62G/o8JkJ9hfE4athAO2C/cOgr67hRfK4cBDwoo2OMgqDPgB+tUKu2LgB2uFTePh4Aah4RIcsoE/hMPQf4vw8l/ww++Fu3bBgO+EPqEwcKNw9WxoCCV8Khw6ikocrQ8LIvxJGBRMJWdhsInwB+FHUVTSAocnEj4HjoihkuFwpC9j1cCQfkz4Co4awlhL4Wh/JnSDY9wYqxCGejGhPzT2ZqwmGKYw4b9QzSb8HWiaTyV7YHgG4cPg2FlUkgkjJhA+FkamUEkSjJpG+CswejKVHIExRYzlCz/OZ8IyGFvCWP/AcaVM2AzjqhnrKYxfw4R1MKGKsRSYuIQJV8Dx7kLjRDjBU5gUB5NchJ0aTHYWbr0KJw4UBm6Hk3yEltswxU94cQb8JJB/7hA4OVyY/hWcEikc2gk/jRN+swamjhO+6gXTjMJVJTA9RNi3P5zKt8vObXDaCOGlu3D6SuGD63DGamGtFc5cJjQZYIZFmD0XzjILb0XC2XlCLR3OWcha52FmOV9Ep+DcJGH9YDhvkvB+PpyfJpz5EC5IFSZsglk5wpN2mD1P+MeXMGe6sMAbfpYp9K6CuQ8JXwzzHlGJD8y/R/gtsOAulfwNCzsJvwEWPaOS59DcRfhV8HM7lbjAhb8x1g5YfJMJW+GiPxkrA5a0MuFoWHqNsVJg2WUmTICLTzPWMVh+kQmvwSVbCf8WLm2mklpY0UR4T2jZTCWVcNl6wvvByhoqyYXL6wjfDqu+ppKNcMVPjBVt76p0rXays1F0xH/W6L1NSQYAAA==')))
           sp.check_call(['adb','push','/tmp/Verse.flac','/sdcard/Music/Verse.flac'])
@@ -142,9 +153,10 @@ jobs:
           nodes=dump()
           print('CHECK lyrics',names(nodes)[-22:])
           shot('verse')
-          time.sleep(14)
-          print('CHECK next lyric',names(dump())[-22:])
-          shot('verse2')
+          line=next((n for n in names(nodes) if n and any(0xd00<=ord(c)<=0xd7f for c in n)),'verse')
+          nodes=tap(nodes,line,345,1430)
+          shot('fullscreen')
+          print('CHECK fullscreen',[n for n in names(nodes) if n][:24])
           PY
           timeout 10 adb logcat -d -s AndroidRuntime:E | tail -40
       - uses: actions/upload-artifact@v4
