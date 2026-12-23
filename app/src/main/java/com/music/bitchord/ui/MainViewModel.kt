@@ -188,6 +188,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val homeRecentlyPlayedLoading: StateFlow<Boolean> = _homeRecentlyPlayedLoading.asStateFlow()
     private val homeLoadGeneration = AtomicLong(0L)
     private var homeJob: Job? = null
+    private val _refreshing = MutableStateFlow(emptySet<Feed>())
+    val refreshing: StateFlow<Set<Feed>> = _refreshing.asStateFlow()
+
 
     /**
      * Home's "Top Picks for You" row: null until built, empty if there was
@@ -1770,9 +1773,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      * background shouldn't leave the wrong tab showing a loader.
      */
     enum class Feed { HOME, EXPLORE, LIBRARY, MIXES }
-
-    private val _refreshing = MutableStateFlow(emptySet<Feed>())
-    val refreshing: StateFlow<Set<Feed>> = _refreshing.asStateFlow()
 
     /**
      * Re-fetches [feed] in place. Unlike the `load*` entry points this leaves
