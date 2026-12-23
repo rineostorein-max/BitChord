@@ -36,6 +36,7 @@ jobs:
             if [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1 ]; then break; fi
             sleep 2
           done
+          sleep 22
           adb shell wm size 720x1560
           adb shell wm density 280
           adb shell input keyevent 82
@@ -46,21 +47,30 @@ jobs:
           adb shell cmd connectivity airplane-mode enable
           adb shell svc wifi disable
           adb install -g Freedom-Music-v1.0.8.apk
+          sleep 6
           adb shell monkey -p in.freedom.music.bitchord -c android.intent.category.LAUNCHER 1
           mkdir -p checks
           sleep 0.45
           adb exec-out screencap -p > checks/launch.png
-          sleep 30
+          sleep 1
+          adb exec-out screencap -p > checks/logo.png
+          sleep 25
           timeout 12 adb logcat -d -s AndroidRuntime:E | tail -35
           python3 -u - <<'PY'
           import subprocess as sp, time, re, xml.etree.ElementTree as et
           def shell(*args):return sp.check_output(['adb','shell',*map(str,args)],timeout=45).decode()
           def dump():
               time.sleep(4)
-              for _ in range(2):
+              for _ in range(4):
                   try:
                       shell('uiautomator','dump','/sdcard/ui.xml')
                       nodes=list(et.fromstring(shell('cat','/sdcard/ui.xml')).iter('node'))
+                      if any("Launcher isn't responding" in n.get('text','') for n in nodes):
+                          n=next(n for n in nodes if n.get('text')=='Close app')
+                          a,b,c,d=map(int,re.findall('[0-9]+',n.get('bounds')))
+                          shell('input','tap',(a+c)//2,(b+d)//2)
+                          time.sleep(4)
+                          continue
                       print('SCREEN', [n.get('text') or n.get('content-desc') for n in nodes if n.get('text') or n.get('content-desc')][:40])
                       return nodes
                   except Exception as e:print(e)
