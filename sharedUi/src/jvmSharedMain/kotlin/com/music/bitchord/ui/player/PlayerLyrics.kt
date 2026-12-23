@@ -3485,7 +3485,7 @@ private fun TextStyle.forMalayalam(text: String): TextStyle {
 
 
 // Repair spaces inside graphemes, never the spaces separating actual words.
-private val brokenVowel = Regex("(?<=[\\u0D00-\\u0D7F])[\\s\\u00A0\\u200B]+(?=[\\u0D00-\\u0D03\\u0D3B-\\u0D4D\\u0D57\\u0D62\\u0D63])")
+private val brokenVowel = Regex("(?<=[\\u0D00-\\u0D7F])[\\s\\u00A0\\u200B]+(?=[\\u0D00-\\u0D03\\u0D3B-\\u0D4D\\u0D57\\u0D62\\u0D63\\u0D7A-\\u0D7F])")
 private val brokenConjunct = Regex("(?<=\\u0D4D)[\\s\\u00A0\\u200B]+(?=[\\u0D15-\\u0D3A])")
 internal fun LyricLine.normalizedMalayalam(): LyricLine {
     if (!text.hasMalayalam()) return this
@@ -3495,12 +3495,12 @@ internal fun LyricLine.normalizedMalayalam(): LyricLine {
     return if (fixed == text) this else copy(text = fixed, words = emptyList())
 }
 
-private val malayalamConsonants = "കഖഗഘങചഛജഝഞടഠഡഢണതഥദധനപഫബഭമയരലവശഷസഹളഴറ".zip(
+private val malayalamConsonants = "കഖഗഘങചഛജഝഞടഠഡഢണതഥദധനപഫബഭമയരലവശഷസഹളഴറ".toList().zip(
     listOf("k","kh","g","gh","ng","ch","chh","j","jh","nj","t","th","d","dh","n",
         "th","th","d","dh","n","p","ph","b","bh","m","y","r","l","v","sh","sh","s","h","l","zh","r")).toMap()
-private val malayalamVowels = "അആഇഈഉഊഋഎഏഐഒഓഔംഃൺൻർൽൾൿ".zip(
+private val malayalamVowels = "അആഇഈഉഊഋഎഏഐഒഓഔംഃൺൻർൽൾൿ".toList().zip(
     listOf("a","aa","i","ee","u","oo","ri","e","e","ai","o","o","au","m","h","n","n","r","l","l","k")).toMap()
-private val malayalamMarks = "ാിീുൂൃെേൈൊോൌൗ്".zip(
+private val malayalamMarks = "ാിീുൂൃെേൈൊോൌൗ്".toList().zip(
     listOf("aa","i","ee","u","oo","ri","e","e","ai","o","o","au","au","")).toMap()
 private fun malayalamLatin(text: String): String = buildString {
     var i = 0
