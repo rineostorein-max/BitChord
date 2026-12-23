@@ -12,17 +12,5 @@ jobs:
         with:
           persist-credentials: false
       - run: |
-          git ls-files | grep -Ei '(Home|Library|History|Downloads|OfflinePlaylist|Song.kt|ListenStats|PlaybackStats|NetworkMonitor).*kt$'
-          git grep -nE 'fun HomeScreen\(|fun LibraryScreen\(|data class Song\(' -- '*.kt'
-      - uses: actions/checkout@v4
-        with:
-          repository: rineostorein-max/YumaPlayer
-          path: yuma
-          persist-credentials: false
-      - run: cd yuma && git ls-files | grep -Ei '(Recommen|Personaliz|HomeViewModel|HomeRank).*kt$'
-      - uses: actions/checkout@v4
-        with:
-          repository: rineostorein-max/Friday-Music
-          path: friday
-          persist-credentials: false
-      - run: cd friday && git ls-files lib | grep -Ei '(librar|playlist|main.dart)'
+          git grep -nE '(OfflinePlaylists|LocalPlaylistStore)\.init\(|class FreedomHomeBar|fun FreedomHomeBar|fun .*Control.*[Nn]etwork|fun .*Connectivity|fun .*isOnline' -- '*.kt' || true
+          git grep -nE '(minSdk\s*=)' -- 'app/build.gradle.kts'
