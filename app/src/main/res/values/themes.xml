@@ -18,4 +18,7 @@
         <item name="android:colorPrimaryDark">@color/bitchord_red</item>
         <item name="android:colorAccent">@color/bitchord_red_light</item>
     </style>
+    <style name="Theme.BitChord.Launch" parent="Theme.BitChord">
+        <item name="android:windowBackground">@drawable/freedom_start</item>
+    </style>
 </resources>

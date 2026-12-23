@@ -1,5 +1,10 @@
 package com.music.bitchord.ui.screens
 
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.border
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.material.icons.filled.PlayArrow
 import com.music.bitchord.ui.components.trackArtSize
 import com.music.bitchord.ui.components.contextClick
 import com.music.bitchord.ui.AppUi
@@ -188,11 +193,24 @@ fun HomeScreen(
      * feed, which is YouTube's category page rather than the listener's Home.
      */
     homeLayout: HomeLayout = HomeLayout.Default,
+    fridayHome: Boolean = false,
 ) {
     // YouTube's Listen again drawn as Speed dial, a grid at the head of Home
     // (see [SpeedDialShelf]); off leaves the shelf as the feed's other rows are.
     val speedDialOn by SpeedDialSetting.enabled.collectAsState()
     val chipFeed = selectedChip != null
+    val fridayRows = remember(fridayHome, state, homeLayout, chipFeed) {
+        if (!fridayHome || state !is UiState.Success) emptyList()
+        else if (chipFeed) state.data
+        else {
+            val byKey = state.data.groupBy { HomeLayout.keyForShelf(it.title, RECENTS_TITLE) }
+            homeLayout.arrange(byKey.map { (key, group) -> HomeSectionPref(key, group.first().title) })
+                .flatMap { byKey[it.key].orEmpty() }
+        }
+    }
+    val fridayTracks = remember(fridayRows) {
+        fridayRows.flatMap { it.items }.filter { !it.videoId.isNullOrBlank() }.distinctBy { it.videoId }
+    }
     // Find Your Mood's order: shuffled anew on each launch and each pull to
     // refresh, held still while the page is scrolled or left and come back to.
     var moodSeed by rememberSaveable { mutableIntStateOf(Random.nextInt()) }
@@ -248,13 +266,13 @@ fun HomeScreen(
             }
             // Speed dial leads Home once the feed lands (see
             // [withSpeedDialLeading]), so its grid holds that place meanwhile.
-            if (state is UiState.Loading && speedDialOn && !chipFeed) {
+            if (!fridayHome && state is UiState.Loading && speedDialOn && !chipFeed) {
                 speedDialSkeleton()
             }
             // Top Picks can paint before the feed lands. Once it has, every
             // row — Top Picks, moods and shelves alike — is drawn in the
             // listener's own order by [homeRows].
-            if (state !is UiState.Success && onTopPickClick != null && !chipFeed &&
+            if (!fridayHome && state !is UiState.Success && onTopPickClick != null && !chipFeed &&
                 homeLayout.isVisible(HomeLayout.TOP_PICKS)
             ) {
                 when {
@@ -289,7 +307,9 @@ fun HomeScreen(
                     // A chip's feed is YouTube's category page: the page's own
                     // rows step aside, and the listener's Home order is not
                     // imposed on shelves it was never arranged for.
-                    homeRows(
+                    if (fridayHome) {
+                        fridayFeed(fridayRows, fridayTracks, currentSong, isPlaying, onItemClick, onItemLongPress)
+                    } else homeRows(
                         shelves = state.data,
                         layout = if (chipFeed) HomeLayout.Default else homeLayout,
                         topPicks = topPicks,
@@ -1257,5 +1277,142 @@ internal fun ShelfCard(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
+    }
+}
+
+
+/** Android Home uses the current BitChord feed and the existing tap and hold handlers. */
+private fun androidx.compose.foundation.lazy.LazyListScope.fridayFeed(
+    shelves: List<HomeShelf>,
+    tracks: List<ShelfItem>,
+    current: Song?,
+    playing: Boolean,
+    open: (ShelfItem, String) -> Unit,
+    hold: ((ShelfItem) -> Unit)?,
+) {
+    val matches = tracks.playingItemMatcher(current)
+    if (tracks.isNotEmpty()) {
+        item(key = "friday-feature") {
+            FeaturePager(tracks.take(7), matches, playing, open, hold)
+        }
+        val quick = tracks.drop(if (tracks.size > 10) 7 else 0).take(12)
+        item(key = "friday-quick") { PickPages("Quick picks", quick, matches, playing, open, hold) }
+        if (tracks.size > 19) {
+            item(key = "friday-more") {
+                PickPages("More songs", tracks.drop(19).take(12), matches, playing, open, hold)
+            }
+        }
+    }
+    // Keep album, artist and playlist destinations reachable without mixing them into song rows.
+    val collections = shelves.flatMap { it.items }
+        .filter { it.videoId.isNullOrBlank() && !it.browseId.isNullOrBlank() }
+        .distinctBy { it.browseId }
+    if (collections.isNotEmpty()) {
+        item(key = "friday-collections") {
+            FridayHeading("Albums & playlists")
+            LazyRow(contentPadding = PaddingValues(horizontal = PAGE_GUTTER),
+                horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                items(collections) { entry ->
+                    ShelfCard(item = entry, onClick = { open(entry, "Albums & playlists") },
+                        onLongPress = hold?.let { action -> { action(entry) } })
+                }
+            }
+        }
+    }
+    if (tracks.isNotEmpty()) {
+        item(key = "friday-all") { FridayHeading("All songs") }
+        items(tracks, key = { "friday-song:" + it.videoId }, contentType = { "song" }) { track ->
+            Box(Modifier.padding(horizontal = 12.dp, vertical = 2.dp)) {
+                RecentTrackRow(track, { open(track, "All songs") }, hold?.let { action -> { action(track) } },
+                    matches(track), playing)
+            }
+        }
+    }
+}
+
+@Composable
+private fun FridayHeading(title: String) {
+    Text(title, modifier = Modifier.padding(horizontal = PAGE_GUTTER).padding(top = 20.dp, bottom = 10.dp),
+        style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold,
+        color = MaterialTheme.colorScheme.onSurface)
+}
+
+@Composable
+private fun PickPages(
+    heading: String, tracks: List<ShelfItem>, matches: (ShelfItem) -> Boolean, playing: Boolean,
+    open: (ShelfItem, String) -> Unit, hold: ((ShelfItem) -> Unit)?,
+) {
+    if (tracks.isEmpty()) return
+    val pages = remember(tracks) { tracks.chunked(4) }
+    val pager = rememberPagerState { pages.size }
+    Column {
+        FridayHeading(heading)
+        HorizontalPager(state = pager, verticalAlignment = Alignment.Top,
+            contentPadding = PaddingValues(horizontal = 12.dp), pageSpacing = 16.dp) { index ->
+            Column(Modifier.fillMaxWidth()) {
+                pages[index].forEach { track ->
+                    Box(Modifier.padding(vertical = 2.dp)) {
+                        RecentTrackRow(track, { open(track, heading) },
+                            hold?.let { action -> { action(track) } }, matches(track), playing)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun FeaturePager(
+    tracks: List<ShelfItem>, matches: (ShelfItem) -> Boolean, playing: Boolean,
+    open: (ShelfItem, String) -> Unit, hold: ((ShelfItem) -> Unit)?,
+) {
+    val pager = rememberPagerState { tracks.size }
+    val shape = RoundedCornerShape(28.dp)
+    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val cardHeight = (maxWidth * 0.79f).coerceIn(232.dp, 370.dp)
+            HorizontalPager(state = pager, contentPadding = PaddingValues(horizontal = 16.dp),
+                pageSpacing = 8.dp, modifier = Modifier.fillMaxWidth().height(cardHeight)) { index ->
+                val track = tracks[index]
+                val active = matches(track) && playing
+                Box(Modifier.fillMaxSize().clip(shape).background(MaterialTheme.colorScheme.surfaceVariant)
+                    .border(1.dp, Color.White.copy(alpha = 0.17f), shape)
+                    .longPressMenuClickable(onClick = { open(track, "Featured") },
+                        onLongClick = hold?.let { action -> { action(track) } })) {
+                    AsyncImage(model = track.thumbnailUrl.artworkAt(720), contentDescription = null,
+                        modifier = Modifier.matchParentSize(), contentScale = ContentScale.Crop)
+                    Box(Modifier.matchParentSize().background(Brush.verticalGradient(
+                        0f to Color(0x55000000), 0.4f to Color.Transparent, 1f to Color(0xF5090817))))
+                    Text("FEATURED", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold,
+                        letterSpacing = 1.3.sp, modifier = Modifier.padding(14.dp)
+                            .background(Color(0x92181521), CircleShape)
+                            .border(1.dp, Color.White.copy(alpha = 0.22f), CircleShape)
+                            .padding(horizontal = 12.dp, vertical = 7.dp))
+                    Row(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(track.title, color = Color.White, fontSize = 26.sp, lineHeight = 29.sp,
+                                fontWeight = FontWeight.ExtraBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            if (track.subtitle.isNotBlank()) Text(track.subtitle, color = Color.White.copy(alpha = 0.82f),
+                                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 5.dp))
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Box(Modifier.size(48.dp).background(if (active) Color.Black.copy(alpha = 0.65f) else Color.White, CircleShape),
+                            contentAlignment = Alignment.Center) {
+                            if (active) SearchPlayingBars(Modifier.size(20.dp))
+                            else Icon(Icons.Filled.PlayArrow, contentDescription = null, tint = Color.Black)
+                        }
+                    }
+                }
+            }
+        }
+        Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            repeat(tracks.size) { i ->
+                val active = i == pager.currentPage
+                Box(Modifier.height(5.dp).width(if (active) 18.dp else 5.dp)
+                    .background(if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant, CircleShape))
+            }
+        }
     }
 }

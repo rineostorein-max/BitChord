@@ -383,7 +383,6 @@ import com.music.bitchord.ui.screens.LibraryScreen
 import com.music.bitchord.ui.screens.MoodGenrePlaylistsScreen
 import com.music.bitchord.ui.screens.SearchScreen
 import com.music.bitchord.data.settings.SongSort
-import com.music.bitchord.ui.onboarding.OnboardingScreen
 import com.music.bitchord.ui.replay.ReplayScreen
 import com.music.bitchord.ui.replay.cards
 import com.music.bitchord.ui.replay.ReplayShareSheet
@@ -459,6 +458,7 @@ class MainActivity : AppCompatActivity() {
         // Likewise for a link tapped or shared from another app — see [MusicLink].
         MusicLink.consume(intent)
         setContent {
+            FreedomLaunch(show = savedInstanceState == null) {
             val theme by AppSettings.themeMode.collectAsStateWithLifecycle()
             val appFont by AppSettings.appFont.collectAsStateWithLifecycle()
             val highPerformance by AppSettings.highPerformanceMode.collectAsStateWithLifecycle()
@@ -517,6 +517,7 @@ class MainActivity : AppCompatActivity() {
                     )
                 }
                 }
+            }
             }
         }
     }
@@ -866,14 +867,7 @@ private fun BitChordApp(
     var activeRadioSeed by remember { mutableStateOf<Pair<String, String>?>(null) }
 
     // The modal player owns light status glyphs and its own contrast scrim.
-    // Every other surface follows the theme; Replay's page and stories remain
-    // dark artwork either way. So is the welcome, drawn over all of it.
-    val onboardingComplete by AppSettings.onboardingComplete.collectAsStateWithLifecycle()
-    // Held through the slide away as well, so the glyphs don't turn dark over
-    // the mesh while it is still on its way off the screen.
-    val onboardingShown = remember { MutableTransitionState(!onboardingComplete) }
-    onboardingShown.targetState = !onboardingComplete
-    val onboardingVisible = onboardingShown.currentState || onboardingShown.targetState
+    // No profile setup is required to play music.
 
     // ---- Navigation ----
     // One back stack for every page: the routes pushed over the tabs, and the
@@ -904,7 +898,7 @@ private fun BitChordApp(
     }
 
     SystemBarIcons(
-        dark = !darkTheme && !showNowPlaying && route != AppRoute.Replay && replayStory == null && !onboardingVisible,
+        dark = !darkTheme && !showNowPlaying && route != AppRoute.Replay && replayStory == null,
     )
 
     val homeState by viewModel.home.collectAsStateWithLifecycle()
@@ -3625,7 +3619,8 @@ private fun BitChordApp(
                                     listState = homeListState,
                                     currentSong = player.song,
                                     isPlaying = player.isPlaying,
-                    title = stringResource(R.string.app_name),
+                    title = null,
+                    fridayHome = true,
                                     signedIn = signedIn,
                     onSignIn = null,
                                     onItemClick = { item, shelfTitle ->
@@ -4002,7 +3997,7 @@ private fun BitChordApp(
                     val artistListState = detail
                         ?.takeIf { isDetailVisible && it.type == BrowseType.ARTIST }
                         ?.let { detailListStates.getOrPut(it.browseId) { LazyListState() } }
-                    val homeHeadingVisible = route == null && detail == null && selectedTab == TAB_HOME
+        val homeHeadingVisible = route == null && detail == null && selectedTab == TAB_HOME && selectedMoodGenre == null
                     val headerListState = artistListState ?: homeListState.takeIf { homeHeadingVisible }
                     val fadeStart = if (artistListState != null) TOP_FADE_START else 0f
                     val fadeRamp = if (artistListState != null) TOP_FADE_RAMP else 1f
@@ -4035,7 +4030,8 @@ private fun BitChordApp(
                         )
                     }
 
-                    FrostedTopBar(
+        if (homeHeadingVisible) FreedomHomeBar()
+        FrostedTopBar(
                         title = when (route) {
                             AppRoute.Spotify -> stringResource(R.string.spotify)
                             AppRoute.Downloads -> stringResource(R.string.downloads)
@@ -5740,26 +5736,6 @@ private fun BitChordApp(
             }
         }
 
-        // ---- Welcome (once; under the sign-in WebView it can open) ----
-        // There from the first frame, so no way in; on the way out it drops
-        // like a dismissed sheet onto the app it was standing in front of.
-        AnimatedVisibility(
-            visibleState = onboardingShown,
-            enter = EnterTransition.None,
-            exit = slideOutVertically(
-                tween<IntOffset>(durationMillis = 560, easing = OnboardingDismissEasing),
-            ) { it },
-        ) {
-            OnboardingScreen(
-                signedIn = signedIn,
-                initialName = remember {
-                    ListenTogether.nickname().ifBlank { account?.name.orEmpty() }
-                },
-                onNameChosen = ListenTogether::setNickname,
-                onSignIn = { Unit },
-                onFinish = AppSettings::setOnboardingComplete,
-            )
-        }
 
         // ---- Google sign-in (full screen WebView) ----
         webSession?.let { mode ->
@@ -5854,7 +5830,7 @@ private fun BitChordApp(
         }
 
         // ---- Update available (once per launch; held until the welcome is done) ----
-        if (showUpdateDialog && onboardingComplete) {
+        if (showUpdateDialog) {
             updateNotice?.let { update ->
                 UpdateDialogHost(update, hazeState, onClose = { showUpdateDialog = false })
             }
@@ -6359,8 +6335,6 @@ private fun BitChordApp(
  */
 private val explainedDownloadExclusions = java.util.Collections.synchronizedSet(mutableSetOf<String>())
 
-/** UIKit's sheet curve: leaves at once, settles long — a sheet let go of, not pushed. */
-private val OnboardingDismissEasing = CubicBezierEasing(0.32f, 0.72f, 0f, 1f)
 
 private fun tween(durationMillis: Int) =
     androidx.compose.animation.core.tween<Float>(durationMillis)
