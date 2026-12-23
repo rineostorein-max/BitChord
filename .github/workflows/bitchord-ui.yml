@@ -9,9 +9,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 3
       - name: Apply verified UI changes to BitChord
         run: |
-          test "$(git rev-parse HEAD^)" = 7fea3d11b6e76d142ff78ce36fd24034c820cac0
+          git diff --quiet 7fea3d11b6e76d142ff78ce36fd24034c820cac0 HEAD -- app sharedUi wearos build.gradle.kts
           python3 - <<'PY'
           """Freedom Music, Android UI changes for BitChord 7fea3d1. Upstream GPL notices retained."""
           from pathlib import Path
