@@ -21,14 +21,14 @@ jobs:
         run: |
           bash gradlew :app:assembleProdDebug --max-workers=3 --continue
           find app/build/outputs/apk -name '*.apk'
-          cp "$(find app/build/outputs/apk -iname '*arm64*.apk' | head -1)" Freedom-Music-v1.0.6.apk
+          cp "$(find app/build/outputs/apk -iname '*arm64*.apk' | head -1)" Freedom-Music-v1.0.7.apk
           sdk=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
-          "$sdk/apksigner" verify --verbose Freedom-Music-v1.0.6.apk
-          "$sdk/aapt" dump badging Freedom-Music-v1.0.6.apk | grep -E '^package:|^application-label:|^native-code:'
+          "$sdk/apksigner" verify --verbose Freedom-Music-v1.0.7.apk
+          "$sdk/aapt" dump badging Freedom-Music-v1.0.7.apk | grep -E '^package:|^application-label:|^native-code:'
       - uses: actions/upload-artifact@v4
         with:
           name: Freedom-Music-v1
-          path: Freedom-Music-v1.0.6.apk
+          path: Freedom-Music-v1.0.7.apk
           if-no-files-found: error
       - name: Check Freedom UI on emulator
         if: contains(github.event.head_commit.message, '[check-ui]')

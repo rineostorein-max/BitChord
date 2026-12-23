@@ -2573,6 +2573,8 @@ private fun BitChordApp(
         top = topBarContentPadding(),
         bottom = if (player.song != null) 210.dp else 140.dp,
     )
+    // Reserve only the measured navigation and player area under the Settings credit.
+    val floatingBarsHeight = remember { mutableIntStateOf(0) }
 
     // What colour the page currently under the bars is. The fades either end
     // of the screen are flat colour wherever their blur has least to say, so
@@ -3390,7 +3392,12 @@ private fun BitChordApp(
                                     onEditProxy = { showProxyEditor = true },
                                     onConfirmBitPerfect = { confirmBitPerfect = it },
                                     onConfirmFixedVolume = { confirmFixedVolume = true },
-                                    contentPadding = listPadding,
+                                    contentPadding = if (pageRoute == AppRoute.Settings) {
+                                        PaddingValues(
+                                            top = listPadding.calculateTopPadding(),
+                                            bottom = with(LocalDensity.current) { floatingBarsHeight.intValue.toDp() },
+                                        )
+                                    } else listPadding,
                                 )
                             } else if (page != null) {
                                 // Local Music, Downloads and the other device folders are
@@ -4356,9 +4363,6 @@ private fun BitChordApp(
                         modifier = Modifier.align(Alignment.BottomCenter),
                     )
 
-                    // Whichever bar is drawing reports its height here, for the
-                    // guard to read at layout — never in composition, see the guard.
-                    val floatingBarsHeight = remember { mutableIntStateOf(0) }
                     FloatingBarsTapGuard(
                         barsHeight = { floatingBarsHeight.intValue },
                         modifier = Modifier.align(Alignment.BottomCenter),
