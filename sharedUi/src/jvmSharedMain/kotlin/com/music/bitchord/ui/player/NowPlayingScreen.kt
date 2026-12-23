@@ -69,7 +69,7 @@ import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.MoreHoriz
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -1757,7 +1757,7 @@ fun NowPlayingScreen(
     // in three places — the strip itself,
     // the scrim drawn over it and the banner's own height — which all have to
     // agree or the artwork and the credits under it move.
-    val topStrip = DISMISS_STRIP_HEIGHT
+    val topStrip = if (lyricsOpen) 0.dp else DISMISS_STRIP_HEIGHT
 
     // The band of the player a vertical drag belongs to rather than to whatever
     // is under it: from the top of the artwork to the bottom of the credits, in
@@ -3127,7 +3127,7 @@ fun NowPlayingScreen(
                     // both, and the handle, the caption and the scrim all belong on
                     // top of the artwork. The scrim reaches up past the strip's own
                     // top to the screen's, the band it always covered.
-                    Box(
+                    if (!lyricsOpen) Box(
                         modifier = Modifier
                             .zIndex(1f)
                             .fillMaxWidth()
@@ -3150,9 +3150,9 @@ fun NowPlayingScreen(
                         // album-cover player, it glides into the now-empty strip's
                         // vertical centre alongside the caption's fade. Hidden by
                         // its setting, the strip stays and still closes the sheet.
-                YumaToolbar(song, lyricsOpen || queueOpen, lyricsOpen, yumaGlass, !hideSongStatus,
-                    dismiss = { when { lyricsOpen -> closeLyrics(); queueOpen -> toggleQueue(); else -> onMinimize() } },
-                    menu = onOpenMenu, origin = if (lyricsOpen) ({ showLyricsProviders = true }) else openPlaybackOrigin)
+                    YumaToolbar(song, queueOpen, false, yumaGlass, !hideSongStatus,
+                        dismiss = { if (queueOpen) toggleQueue() else onMinimize() },
+                        menu = onOpenMenu, origin = openPlaybackOrigin)
                     }
 
                     // The queue measures against this host, not the shrinking space
@@ -4222,45 +4222,13 @@ fun NowPlayingScreen(
                                     )
                                     Spacer(Modifier.width(8.dp))
                                 }
-                                // While the lyrics are up the menu glyph becomes the share
-                                // entry: the same pick mode a long-press on a line opens,
-                                // only on phones where a card can actually be made. While
-                                // picking it is the way back out again — the bar below
-                                // already holds Share.
-                                // Only once the sleeve has fully collapsed: the moment it starts
-                                // coming back the glyph is the menu again.
-                                // And only while the half player under the lyrics is tucked
-                                // away: with it up, the screen is the player again and the
-                                // glyph is its menu. A pick in progress keeps its Close
-                                // whichever way the controls are.
-                                val lyricsShareGlyphVisible = lyricsOpen && collapseDone && lyricsShareEnabled &&
-                                    !lyrics.isNullOrEmpty() && (!lyricsControlsOpen || lyricPicker.picking)
-                                if (lyricsShareGlyphVisible || showRevertCue) CircleGlyph(
-                                    icon = when {
-                                        showRevertCue -> Icons.AutoMirrored.Rounded.Undo
-                                        lyricsShareGlyphVisible && lyricPicker.picking -> Icons.Rounded.Close
-                                        lyricsShareGlyphVisible -> BitChordIcons.Share
-                                        else -> Icons.Rounded.MoreHoriz
-                                    },
-                                    contentDescription = stringResource(
-                                        when {
-                                            showRevertCue -> Res.string.more
-                                            lyricsShareGlyphVisible && lyricPicker.picking -> Res.string.cancel
-                                            lyricsShareGlyphVisible -> Res.string.share
-                                            else -> Res.string.more
-                                        },
-                                    ),
-                                    onClick = when {
-                                        showRevertCue -> onOpenMenu
-                                        lyricsShareGlyphVisible && lyricPicker.picking -> lyricPicker.cancel
-                                        lyricsShareGlyphVisible -> lyricPicker.beginPicking
-                                        else -> onOpenMenu
-                                    },
-                                    haptic = if (lyricsShareGlyphVisible && !showRevertCue) {
-                                        Haptic.Select
-                                    } else {
-                                        Haptic.Tap
-                                    },
+                                // Keep the full player menu beside the collapsed song.
+                                // Long-press on the lyrics still starts line selection.
+                                if ((lyricsOpen && collapseDone) || showRevertCue) CircleGlyph(
+                                    icon = if (showRevertCue && !lyricsOpen) Icons.AutoMirrored.Rounded.Undo else Icons.Rounded.MoreVert,
+                                    contentDescription = stringResource(Res.string.more),
+                                    onClick = onOpenMenu,
+                                    haptic = Haptic.Tap,
                                     modifier = Modifier.menuAnchor(),
                                     showDisc = false,
                                     iconSize = 25.dp,

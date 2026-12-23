@@ -4,6 +4,10 @@ import com.music.bitchord.ui.components.LocalAppBackdrop
 import com.music.bitchord.ui.components.LocalLiquidGlassEnabled
 import com.music.bitchord.ui.components.isGlassSupported
 import com.music.bitchord.ui.components.liquidGlass
+import com.music.bitchord.ui.components.topBarHeight
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.draw.blur
 import com.music.bitchord.ui.components.backdrop.backdrops.rememberLayerBackdrop
 import com.music.bitchord.ui.components.backdrop.backdrops.layerBackdrop
 import android.content.Context
@@ -318,7 +322,15 @@ private fun PlaylistEditor(row: LibraryRow?, initial: String?, cancel: () -> Uni
         }.onFailure { Toast.makeText(ctx, "Choose a local image", Toast.LENGTH_SHORT).show() }
     }
     AlertDialog(onDismissRequest = cancel, title = {
-        if (row == null) LibraryHeader("Create playlist") else Text("Edit Playlist")
+        if (row == null) {
+            val dialogBackdrop = rememberLayerBackdrop()
+            Box(Modifier.fillMaxWidth()) {
+                Box(Modifier.matchParentSize().layerBackdrop(dialogBackdrop).background(libraryWash()))
+                CompositionLocalProvider(LocalAppBackdrop provides dialogBackdrop) {
+                    LibraryHeader("Create playlist", inset = false)
+                }
+            }
+        } else Text("Edit Playlist")
     },
         text = {
             Column {
@@ -357,9 +369,24 @@ private fun LibraryArt(url: String?) {
     }
 }
 
+private fun libraryWash() = Brush.linearGradient(listOf(
+    Color(0xFF28334C), Color(0xFF121929), Color(0xFF080A10), Color.Black))
+
+@Composable
+private fun Modifier.enterLibraryGlass(): Modifier {
+    if (!isGlassSupported() || !LocalLiquidGlassEnabled.current) return this
+    val focus = remember { Animatable(6f) }
+    LaunchedEffect(focus) { focus.animateTo(0f, tween(240)) }
+    return if (focus.value > 0.1f) blur(focus.value.dp) else this
+}
+
 @Composable
 private fun RowScope.LibraryButton(icon: ImageVector, title: String, action: () -> Unit) {
-    Row(Modifier.weight(1f).heightIn(min = 56.dp).libraryGlass(32,true).clickable(onClick = action)
+    val shape = RoundedCornerShape(percent = 50)
+    val surface = if (LocalLiquidGlassEnabled.current && isGlassSupported())
+        Modifier.liquidGlass(shape)
+    else Modifier.libraryGlass(32)
+    Row(Modifier.weight(1f).heightIn(min = 56.dp).then(surface).clip(shape).clickable(onClick = action)
         .padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center) {
         Icon(icon, null, tint = Color(0xFFEBF0FA), modifier = Modifier.size(20.dp))
@@ -385,51 +412,53 @@ internal fun FreedomLibrary(state: LazyListState, padding: PaddingValues, open: 
         return
     }
     val libraryBackdrop = rememberLayerBackdrop()
+    val headerBackdrop = rememberLayerBackdrop()
     Box(Modifier.fillMaxSize()) {
-        Box(Modifier.matchParentSize().layerBackdrop(libraryBackdrop).background(Brush.linearGradient(
-            listOf(Color(0xFF202638), Color(0xFF080A10), Color.Black))))
-        CompositionLocalProvider(LocalAppBackdrop provides libraryBackdrop) {
-    LazyColumn(state = state, modifier = Modifier.fillMaxSize().statusBarsPadding(),
-        contentPadding = PaddingValues(bottom = padding.calculateBottomPadding())) {
-        item {
-            Row(Modifier.fillMaxWidth().padding(bottom = 18.dp).libraryGlass(0,true).padding(vertical = 14.dp),
-                horizontalArrangement = Arrangement.Center) {
-                Text("Library", color = ice, fontSize = 31.sp, fontWeight = FontWeight.Black)
-            }
-            Column(Modifier.padding(horizontal = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    LibraryButton(Icons.Rounded.DownloadForOffline, "Offline songs") { section = "Offline songs" }
-                    LibraryButton(Icons.Rounded.Favorite, "Liked songs") { section = "Liked songs" }
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    LibraryButton(Icons.Rounded.History, "Recently played") { section = "Recently played" }
-                    LibraryButton(Icons.Rounded.PlaylistAdd, "Create playlist") { editor = "" }
-                }
-                Row(Modifier.padding(top = 22.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Rounded.LibraryMusic, null, tint = ice)
-                    Text("Library", modifier = Modifier.padding(start = 10.dp), fontSize = 20.sp, color = Color.White, fontWeight = FontWeight.Bold)
-                }
-            }
-        }
-        items(lists, key = { it.id }) { row ->
-            var expanded by remember { mutableStateOf(false) }
-            val thumb = remember(row, revision) { art.getString(row.id, null) ?: row.first }
-            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).libraryGlass(18)
-                .clickable { open(ShelfItem(row.title, row.size.toString(), thumb, null, row.id)) }
-                .padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                LibraryArt(thumb)
-                Text(row.title, color = Color.White, modifier = Modifier.weight(1f).padding(horizontal = 12.dp),
-                    fontWeight = FontWeight.SemiBold, fontSize = 16.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Box {
-                    IconButton(onClick = { expanded = true }) { Icon(Icons.Rounded.MoreVert, "Playlist menu", tint = Color.White) }
-                    DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-                        DropdownMenuItem(text = { Text("Edit Playlist") }, onClick = { expanded = false; editor = row.id })
-                        DropdownMenuItem(text = { Text("Delete Playlist", color = Color(0xFFFF687B)) }, onClick = { expanded = false; remove = row })
+        Box(Modifier.fillMaxSize().layerBackdrop(headerBackdrop)) {
+            Box(Modifier.matchParentSize().layerBackdrop(libraryBackdrop).background(libraryWash()))
+            CompositionLocalProvider(LocalAppBackdrop provides libraryBackdrop) {
+                LazyColumn(state = state, modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(top = topBarHeight() + 18.dp,
+                        bottom = padding.calculateBottomPadding())) {
+                    item {
+                        Column(Modifier.padding(horizontal = 14.dp).enterLibraryGlass(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                LibraryButton(Icons.Rounded.DownloadForOffline, "Offline songs") { section = "Offline songs" }
+                                LibraryButton(Icons.Rounded.Favorite, "Liked songs") { section = "Liked songs" }
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                LibraryButton(Icons.Rounded.History, "Recently played") { section = "Recently played" }
+                                LibraryButton(Icons.Rounded.PlaylistAdd, "Create playlist") { editor = "" }
+                            }
+                            Row(Modifier.padding(top = 22.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Rounded.LibraryMusic, null, tint = ice)
+                                Text("Library", modifier = Modifier.padding(start = 10.dp), fontSize = 20.sp, color = Color.White, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                    items(lists, key = { it.id }) { row ->
+                        var expanded by remember { mutableStateOf(false) }
+                        val thumb = remember(row, revision) { art.getString(row.id, null) ?: row.first }
+                        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).libraryGlass(18)
+                            .clickable { open(ShelfItem(row.title, row.size.toString(), thumb, null, row.id)) }
+                            .padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            LibraryArt(thumb)
+                            Text(row.title, color = Color.White, modifier = Modifier.weight(1f).padding(horizontal = 12.dp),
+                                fontWeight = FontWeight.SemiBold, fontSize = 16.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            Box {
+                                IconButton(onClick = { expanded = true }) { Icon(Icons.Rounded.MoreVert, "Playlist menu", tint = Color.White) }
+                                DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                                    DropdownMenuItem(text = { Text("Edit Playlist") }, onClick = { expanded = false; editor = row.id })
+                                    DropdownMenuItem(text = { Text("Delete Playlist", color = Color(0xFFFF687B)) }, onClick = { expanded = false; remove = row })
+                                }
+                            }
+                        }
                     }
                 }
             }
         }
-    }
+        CompositionLocalProvider(LocalAppBackdrop provides headerBackdrop) {
+            LibraryHeader("Library")
         }
     }
     editor?.let { id ->
@@ -458,15 +487,23 @@ internal fun FreedomLibrary(state: LazyListState, padding: PaddingValues, open: 
 }
 
 @Composable
-private fun LibraryHeader(title: String, back: (() -> Unit)? = null) {
-    Box(Modifier.fillMaxWidth().libraryGlass(20, true).heightIn(min = 58.dp),
-        contentAlignment = Alignment.Center) {
-        if (back != null) IconButton(onClick = back, modifier = Modifier.align(Alignment.CenterStart)) {
-            Icon(Icons.Rounded.ArrowBack, "Back", tint = ice)
+private fun LibraryHeader(title: String, back: (() -> Unit)? = null, inset: Boolean = true) {
+    val shape = RoundedCornerShape(bottomStart = 22.dp, bottomEnd = 22.dp)
+    val tint = MaterialTheme.colorScheme.surface
+    val surface = if (LocalLiquidGlassEnabled.current && isGlassSupported())
+        Modifier.liquidGlass(shape, surfaceTint = tint.copy(alpha = 0.52f))
+    else Modifier.background(tint, shape)
+    Box(Modifier.fillMaxWidth().height(if (inset) topBarHeight() else 52.dp)
+        .enterLibraryGlass().then(surface), contentAlignment = Alignment.BottomCenter) {
+        Box(Modifier.fillMaxWidth().height(52.dp), contentAlignment = Alignment.Center) {
+            if (back != null) IconButton(onClick = back, modifier = Modifier.align(Alignment.CenterStart).padding(start = 6.dp)) {
+                Icon(Icons.Rounded.ArrowBack, "Back", tint = ice)
+            }
+            Text(title, color = ice, fontSize = 21.sp, fontWeight = FontWeight.Bold,
+                modifier = Modifier.padding(horizontal = if (back == null) 8.dp else 48.dp),
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        Text(title, color = ice, fontSize = 21.sp, fontWeight = FontWeight.Bold,
-            modifier = Modifier.padding(horizontal = if (back == null) 8.dp else 44.dp, vertical = 10.dp),
-            textAlign = androidx.compose.ui.text.style.TextAlign.Center)
     }
 }
 
@@ -514,9 +551,10 @@ internal fun FreedomTracks(section: String, padding: PaddingValues, back: (() ->
     }
     val backdrop = rememberLayerBackdrop()
     Box(Modifier.fillMaxSize()) {
-    LazyColumn(modifier = Modifier.fillMaxSize().layerBackdrop(backdrop),
+    LazyColumn(modifier = Modifier.fillMaxSize().layerBackdrop(backdrop)
+        .then(if (back != null) Modifier.background(libraryWash()) else Modifier),
         contentPadding = if (back == null) padding else PaddingValues(
-            top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 80.dp,
+            top = topBarHeight() + 12.dp,
             bottom = padding.calculateBottomPadding())) {
         item {
             if (back == null) Text(section, fontWeight = FontWeight.Bold, fontSize = 24.sp, color = ice,
@@ -550,9 +588,7 @@ internal fun FreedomTracks(section: String, padding: PaddingValues, back: (() ->
         }
     }
     if (back != null) CompositionLocalProvider(LocalAppBackdrop provides backdrop) {
-        Box(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 12.dp, vertical = 6.dp)) {
-            LibraryHeader(section, back)
-        }
+        LibraryHeader(section, back)
     }
     }
 }

@@ -17,6 +17,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.stringResource
@@ -118,6 +119,34 @@ internal fun FreedomInfo(dismiss: () -> Unit) {
                 fontWeight = FontWeight.Bold, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
             Spacer(Modifier.height(8.dp))
             Text("v$version", color = Color(0xFFBDD6FF), fontSize = 16.sp, fontWeight = FontWeight.Medium)
+        }
+    }
+}
+
+/** Home replaces the standard top bar, so draw its pull indicator below the glass. */
+@Composable
+internal fun BoxScope.FreedomRefresh(refreshing: Boolean, pull: () -> Float) {
+    val fraction = pull().coerceIn(0f, 1f)
+    if (!refreshing && fraction <= 0f) return
+    val amount = if (refreshing) 1f else fraction
+    val shape = androidx.compose.foundation.shape.CircleShape
+    Box(Modifier.align(Alignment.TopCenter).padding(top = topBarHeight() + 12.dp)
+        .graphicsLayer {
+            alpha = amount
+            scaleX = 0.65f + amount * 0.35f
+            scaleY = scaleX
+            translationY = (amount - 1f) * 32.dp.toPx()
+        }
+        .size(44.dp).clip(shape)
+        .background(Color(0xED202531)).border(1.dp, Color(0x55FFFFFF), shape)
+        .semantics { contentDescription = if (refreshing) "Refreshing" else "Pull to refresh" },
+        contentAlignment = Alignment.Center) {
+        if (refreshing) {
+            androidx.compose.material3.CircularProgressIndicator(
+                modifier = Modifier.size(24.dp), color = Color(0xFFCEE1FF), strokeWidth = 2.75.dp)
+        } else {
+            androidx.compose.material3.CircularProgressIndicator(progress = { fraction },
+                modifier = Modifier.size(24.dp), color = Color(0xFFCEE1FF), strokeWidth = 2.75.dp)
         }
     }
 }

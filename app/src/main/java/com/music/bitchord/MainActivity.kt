@@ -4071,7 +4071,13 @@ private fun BitChordApp(
                         )
                     }
 
-                if (homeHeadingVisible) FreedomHomeBar { showInfo = true }
+            if (homeHeadingVisible) {
+                FreedomHomeBar { showInfo = true }
+                if (freedomOnline) FreedomRefresh(
+                    refreshing = homeRefreshing || (selectedHomeChip == null && homePage.refreshing),
+                    pull = { homePull.distanceFraction },
+                )
+            }
                 else if (!(route == null && detail == null && selectedTab == TAB_LIBRARY && selectedMoodGenre == null)) FrostedTopBar(
                         title = when (route) {
                             AppRoute.Spotify -> stringResource(R.string.spotify)
