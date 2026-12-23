@@ -13,7 +13,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: Freedom-Music-v1
-          run-id: 51401751962
+          run-id: 51411824023
           github-token: ${{ github.token }}
       - name: Verify APK on emulator
         run: |
@@ -45,8 +45,11 @@ jobs:
           adb shell settings put global animator_duration_scale 0
           adb shell cmd connectivity airplane-mode enable
           adb shell svc wifi disable
-          adb install -g Freedom-Music-v1.0.7.apk
+          adb install -g Freedom-Music-v1.0.8.apk
           adb shell monkey -p in.freedom.music.bitchord -c android.intent.category.LAUNCHER 1
+          mkdir -p checks
+          sleep 0.45
+          adb exec-out screencap -p > checks/launch.png
           sleep 30
           timeout 12 adb logcat -d -s AndroidRuntime:E | tail -35
           python3 -u - <<'PY'
@@ -72,24 +75,28 @@ jobs:
               return dump()
           def names(nodes):return [n.get('text') or n.get('content-desc') for n in nodes]
           nodes=dump()
-          nodes=tap(nodes,'Settings',620,1430)
-          def scroll():
-              shell('input','swipe',350,1250,350,220,420)
+          def shot(name):
+              with open('checks/'+name+'.png','wb') as out:
+                  sp.run(['adb','exec-out','screencap','-p'],stdout=out,timeout=20)
+          def back():
+              shell('input','keyevent',4)
               return dump()
-          def pos(nodes):
-              return [(n.get('text') or n.get('content-desc'),n.get('bounds')) for n in nodes if (n.get('text') or n.get('content-desc')) in ('Language','Developer by Abdul Samad','1.0.7','Home','Settings')]
-          top=names(nodes)
-          nodes=scroll()
-          end=names(nodes)
-          print('CHECK footer',pos(nodes))
-          print('CHECK unchanged on second swipe',pos(nodes)==pos(scroll()))
-          print('CHECK visible',all(t in end for t in ['Language','Developer by Abdul Samad','1.0.7']))
-          print('CHECK removed',set(top+end).intersection({'Freedom Music for watch','Connect to PC','Listen Together','Sources','Direct Source Stream','Network','Performance','Backup and Restore','GitHub','Discord','Website'}))
-          nodes=tap(nodes,'Miscellaneous',350,850)
-          print('CHECK icon absent','App icon' not in names(nodes)+names(scroll()))
+          nodes=tap(nodes,'About Freedom Music',650,102)
+          print('CHECK info',names(nodes)[:20])
+          shot('info')
+          nodes=back()
+          nodes=tap(nodes,'Library',356,1420)
+          for i,label in enumerate(['Offline songs','Liked songs','Recently played','Create playlist']):
+              if 'Create playlist' not in names(nodes): nodes=tap(nodes,'Library',356,1420)
+              nodes=tap(nodes,label,160 if i%2==0 else 540,225 if i<2 else 340)
+              print('CHECK',label,[(n.get('text'),n.get('bounds')) for n in nodes if n.get('text')==label],names(nodes)[:10])
+              if i in [0,3]:shot('library'+str(i))
+              nodes=back()
+          nodes=tap(nodes,'Settings',620,1430)
+          shell('input','swipe',350,1250,350,220,420)
+          nodes=dump()
+          print('CHECK settings',names(nodes)[-20:])
           shell('input','keyevent',4)
-          shell('input','keyevent',4)
-          time.sleep(2)
           import wave
           with wave.open('/tmp/PlayerCheck.wav','wb') as w:
               w.setparams((1,2,16000,0,'NONE',''))
@@ -103,9 +110,12 @@ jobs:
           if True:
               if 'Now Playing' in names(nodes):
                   print('FOOTER',[(n.get('text') or n.get('content-desc'),n.get('bounds')) for n in nodes[-12:]])
-                  nodes=tap(nodes,'More',980,143)
-                  print('CHECK menu',names(nodes))
-                  shell('input','swipe',330,1270,330,430,530)
-                  dump()
+                  shot('player')
           PY
           timeout 10 adb logcat -d -s AndroidRuntime:E | tail -40
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screenshots
+          path: checks
+          retention-days: 1
