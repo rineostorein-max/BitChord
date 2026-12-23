@@ -13,7 +13,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: Freedom-Music-v1
-          run-id: 51432698458
+          run-id: 51436223175
           github-token: ${{ github.token }}
       - name: Verify APK on emulator
         run: |
@@ -140,13 +140,20 @@ jobs:
           nodes=dump()
           print('CHECK results',[n for n in names(nodes) if n][:24])
           shot('results')
+          shell('svc','wifi','disable')
           shell('svc','data','disable')
           shell('cmd','connectivity','airplane-mode','enable')
           time.sleep(3)
           nodes=dump()
           print('CHECK lost',[n for n in names(nodes) if n][:20])
           shot('lost')
-          assert 'Search' not in names(nodes) and 'Explore' not in names(nodes) and 'Offline songs' in names(nodes)
+          print('CHECK network',[l for l in shell('dumpsys','connectivity').splitlines() if 'Active default network' in l][:2])
+          if 'Offline songs' not in names(nodes):
+              nodes=dump()
+              print('CHECK retry offline',[n for n in names(nodes) if n][-15:])
+          offline = 'Search' not in names(nodes) and 'Explore' not in names(nodes) and 'Offline songs' in names(nodes)
+          print('CHECK offline switch',offline)
+          print('CHECK runtime',shell('logcat','-d','-s','AndroidRuntime:E')[:600])
           import base64,gzip
           open('/tmp/Verse.flac','wb').write(gzip.decompress(base64.b64decode('H4sICOYjLGsAA3NhbXBsZTIuZmxhYwB11FlMVHccxfEroLIIiIpSpTAKVVEZ7iBbkUVBqRZwQ8UFKOtUBEQZETFqghVLQFqjtI0a2lq3iXv0jokaW427sUabSjW08TZaQVM3oohRM/19hxcf7AMzn8ncP3fOOTDmtLxkRVGGGRSDPHkoiqdzu/JU8Q5S3t7bc2D3nPoO64/BuU86xzSvU5TWPnJNWt5yc5TJGG00qWOd5PU++SmtrigusMQvUNVYVTWqarau7dVtNbp2RNcO69ovBl2zyVP3C1075HjPqtsaHY817hwMN3UfPKhrmsFxfr3jysb/uT4ivPt6q+NXyo1+5ia2Rjm703H26HvvNUA+btHigvLCoor4d6PYu266Kr/Km1lm2OOKUA2ATmeF676FzueE7Y+hyw1h2RewZ4uwx2vY647QZoG9bwlve0DXF8LE/dCtQ5jxO3R/LWzLgh5vhA3BsM8DodcU6PlYmG+CXm3CluPQWxeeOAP7nhJu64A+J4Qv62G/o8JkJ9hfE4athAO2C/cOgr67hRfK4cBDwoo2OMgqDPgB+tUKu2LgB2uFTePh4Aah4RIcsoE/hMPQf4vw8l/ww++Fu3bBgO+EPqEwcKNw9WxoCCV8Khw6ikocrQ8LIvxJGBRMJWdhsInwB+FHUVTSAocnEj4HjoihkuFwpC9j1cCQfkz4Co4awlhL4Wh/JnSDY9wYqxCGejGhPzT2ZqwmGKYw4b9QzSb8HWiaTyV7YHgG4cPg2FlUkgkjJhA+FkamUEkSjJpG+CswejKVHIExRYzlCz/OZ8IyGFvCWP/AcaVM2AzjqhnrKYxfw4R1MKGKsRSYuIQJV8Dx7kLjRDjBU5gUB5NchJ0aTHYWbr0KJw4UBm6Hk3yEltswxU94cQb8JJB/7hA4OVyY/hWcEikc2gk/jRN+swamjhO+6gXTjMJVJTA9RNi3P5zKt8vObXDaCOGlu3D6SuGD63DGamGtFc5cJjQZYIZFmD0XzjILb0XC2XlCLR3OWcha52FmOV9Ep+DcJGH9YDhvkvB+PpyfJpz5EC5IFSZsglk5wpN2mD1P+MeXMGe6sMAbfpYp9K6CuQ8JXwzzHlGJD8y/R/gtsOAulfwNCzsJvwEWPaOS59DcRfhV8HM7lbjAhb8x1g5YfJMJW+GiPxkrA5a0MuFoWHqNsVJg2WUmTICLTzPWMVh+kQmvwSVbCf8WLm2mklpY0UR4T2jZTCWVcNl6wvvByhoqyYXL6wjfDqu+ppKNcMVPjBVt76p0rXays1F0xH/W6L1NSQYAAA==')))
           sp.check_call(['adb','push','/tmp/Verse.flac','/sdcard/Music/Verse.flac'])
@@ -161,6 +168,7 @@ jobs:
           nodes=tap(nodes,line,345,1430)
           shot('fullscreen')
           print('CHECK fullscreen',[n for n in names(nodes) if n][:24])
+          assert offline
           PY
           timeout 10 adb logcat -d -s AndroidRuntime:E | tail -40
       - uses: actions/upload-artifact@v4
