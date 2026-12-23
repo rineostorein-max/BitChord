@@ -29,7 +29,7 @@ jobs:
           echo no | avdmanager create avd -n freedomtest --device pixel_6 -k 'system-images;android-34;google_apis;x86_64' --force
           find "$HOME/.android" -iname "*.ini" | head -20
           emulator -list-avds
-          emulator -avd freedomtest -no-snapshot -no-window -no-audio -no-boot-anim -gpu swiftshader -feature -Vulkan -memory 3072 > /tmp/emu.log 2>&1 &
+          emulator -avd freedomtest -no-snapshot -no-window -no-audio -no-boot-anim -gpu off -feature -Vulkan -memory 3072 > /tmp/emu.log 2>&1 &
           trap 'timeout 6 adb emu kill || true' EXIT
           timeout 80 adb wait-for-device || { tail /tmp/emu.log; exit 1; }
           for n in {1..100}; do
@@ -47,7 +47,7 @@ jobs:
           adb shell svc wifi disable
           adb install -g Freedom-Music-v1.0.7.apk
           adb shell monkey -p in.freedom.music.bitchord -c android.intent.category.LAUNCHER 1
-          sleep 22
+          sleep 30
           timeout 12 adb logcat -d -s AndroidRuntime:E | tail -35
           python3 -u - <<'PY'
           import subprocess as sp, time, re, xml.etree.ElementTree as et
