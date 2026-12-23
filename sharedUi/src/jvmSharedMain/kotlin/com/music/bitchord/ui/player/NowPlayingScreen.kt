@@ -65,6 +65,8 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.MoreHoriz
@@ -276,7 +278,7 @@ private const val QUEUE_FLICK_VELOCITY = 450f
  * theirs on as well, which is what makes the whole top of the player closable
  * rather than just its topmost 32dp. See the dismiss band in `NowPlayingScreen`.
  */
-private val DISMISS_STRIP_HEIGHT = 32.dp
+private val DISMISS_STRIP_HEIGHT = 56.dp
 /** The breathing room above the sleeve, needed twice: once to apply, once to measure past. */
 private val ART_BOX_TOP_PAD = 8.dp
 /**
@@ -938,6 +940,9 @@ fun NowPlayingScreen(
     onQueueAddAllToPlaylist: (List<Song>) -> Unit = {},
     /** The platform's Settings-backed AutoMix control, sized by the queue row. */
     queueAutoMixControl: (@Composable (Modifier) -> Unit)? = null,
+    onMinimize: () -> Unit = {},
+    yumaGlow: Boolean = true, yumaCodec: Boolean = true,
+    yumaImmersive: Boolean = true, yumaGlass: Boolean = true,
     onOpenMenu: () -> Unit,
     onOpenAlbum: (String) -> Unit,
     /**
@@ -987,6 +992,7 @@ fun NowPlayingScreen(
     onLiveCanvasChanged: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
+    val cleanLyrics = remember(lyrics) { lyrics?.map { it.normalizedMalayalam() } }
     val density = LocalDensity.current
     val haptics = rememberHaptics()
 
@@ -1043,7 +1049,7 @@ fun NowPlayingScreen(
         onSeek(adjustedLyricsSeekTarget(lineTimeMs, lyricsOffsetMs))
     }
     val hideVolumeBar by PlayerSettings.hideVolumeBar.collectAsStateWithLifecycle()
-    val hidePlayerHandle by PlayerSettings.hidePlayerHandle.collectAsStateWithLifecycle()
+
     val disableBlendEffects by PlayerSettings.disableBlendEffects.collectAsStateWithLifecycle()
     // The lyric slot above the scrubber: the tallest line it holds — titleMedium's
     // own line box — and the 4dp each of them is padded by above and below.
@@ -1292,7 +1298,7 @@ fun NowPlayingScreen(
     val lyricsLoadingText = remember(song.videoId) { lyricsLoadingLines.random() }
     val lyricsTranslation = rememberLyricsTranslation(
         trackId = song.videoId,
-        lyrics = lyrics,
+        lyrics = cleanLyrics,
         lyricsSource = lyricsSource,
         lyricsUnavailable = lyricsUnavailable,
         loadingText = lyricsLoadingText,
@@ -1325,7 +1331,7 @@ fun NowPlayingScreen(
     val lyricsShareEnabled = lyricsShareAvailable
     val lyricPicker = rememberLyricsPicker(
         song = song,
-        lines = lyrics,
+        lines = cleanLyrics,
         subLines = lyricsTranslation.subLines,
         artworkUrl = remoteArt,
         haptics = haptics,
@@ -1492,8 +1498,8 @@ fun NowPlayingScreen(
     val artScale by animateFloatAsState(
         targetValue = if (isPlaying) 1f else 0.86f,
         animationSpec = spring(
-            dampingRatio = Spring.DampingRatioLowBouncy,
-            stiffness = Spring.StiffnessLow,
+            dampingRatio = 0.78f,
+            stiffness = Spring.StiffnessMediumLow,
         ),
         label = "artScale",
     )
@@ -1519,7 +1525,7 @@ fun NowPlayingScreen(
     LaunchedEffect(
         lyricsOpen, lyricsControlsOpen, scrub.scrubbing, volume.dragging, karaokePreparing, lyricsControlsTouches,
     ) {
-        if (lyricsOpen && lyricsControlsOpen && !scrub.scrubbing && !volume.dragging && !karaokePreparing) {
+        if (!yumaImmersive && lyricsOpen && lyricsControlsOpen && !scrub.scrubbing && !volume.dragging && !karaokePreparing) {
             delay(LYRICS_CONTROLS_IDLE_MS)
             lyricsControlsOpen = false
         }
@@ -1950,7 +1956,7 @@ fun NowPlayingScreen(
         // a phone on its side: its left column is only a phone's width tall,
         // and the sleeve needs that room more than the caption does. A
         // tablet's landscape has room for both.
-        if (!(sideways && !fullscreenInPlace)) {
+        if (!yumaImmersive && !(sideways && !fullscreenInPlace)) {
             Spacer(Modifier.height(18.dp))
             Box(
                 modifier = Modifier.fillMaxWidth().height(20.dp),
@@ -2359,7 +2365,7 @@ fun NowPlayingScreen(
                             onScrub = onScrub,
                             onScrubFinished = onScrubFinished,
                         ) {
-                            PlaybackQualityLabel(
+                            if (yumaCodec) PlaybackQualityLabel(
                                 song = song,
                                 isLoading = isLoading,
                                 modifier = Modifier
@@ -2637,7 +2643,7 @@ fun NowPlayingScreen(
                                     onScrub = onScrub,
                                     onScrubFinished = onScrubFinished,
                                 ) {
-                                    PlaybackQualityLabel(
+                                    if (yumaCodec) PlaybackQualityLabel(
                                         song = song,
                                         isLoading = isLoading,
                                         modifier = Modifier
@@ -2693,10 +2699,10 @@ fun NowPlayingScreen(
                                 )
                             },
                             romanizationToggle = {
-                                LyricsToggles(lyricsTranslation, lyrics, karaokeFeature, left = true)
+                                LyricsToggles(lyricsTranslation, cleanLyrics, karaokeFeature, left = true)
                             },
                             translationToggle = {
-                                LyricsToggles(lyricsTranslation, lyrics, karaokeFeature, left = false)
+                                LyricsToggles(lyricsTranslation, cleanLyrics, karaokeFeature, left = false)
                             },
                         ) { panelModifier ->
                             LyricsTranslationMotion(
@@ -2711,7 +2717,7 @@ fun NowPlayingScreen(
                                 // a tap to reveal, and leaving the reveal gesture
                                 // armed would only eat taps meant for the lines.
                                 LyricsPanel(
-                                    lines = lyrics.orEmpty(),
+                                    lines = cleanLyrics.orEmpty(),
                                     subLines = lyricsTranslation.subLines,
                                     trackKey = song.videoId,
                                     playhead = lyricsPlayhead,
@@ -3180,7 +3186,7 @@ fun NowPlayingScreen(
                 }
 
             // YumaPlayer album glow stays behind the artwork and the interactive deck.
-            YumaBackdrop(yumaPalette, lyricsOpen || queueOpen, videoMode || heroMode || spotifyCanvasPresentation)
+            YumaBackdrop(yumaPalette, lyricsOpen || queueOpen, videoMode || heroMode || spotifyCanvasPresentation, yumaGlow, yumaImmersive, yumaGlass)
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
@@ -3228,44 +3234,9 @@ fun NowPlayingScreen(
                         // album-cover player, it glides into the now-empty strip's
                         // vertical centre alongside the caption's fade. Hidden by
                         // its setting, the strip stays and still closes the sheet.
-                        if (!hidePlayerHandle) Box(
-                            Modifier
-                                .align(Alignment.TopCenter)
-                                .offset {
-                                    IntOffset(
-                                        x = 0,
-                                        y = lerp(
-                                            6.dp,
-                                            (topStrip - 5.dp).coerceAtLeast(0.dp) / 2,
-                                            p(),
-                                        ).roundToPx(),
-                                    )
-                                }
-                                .width(38.dp)
-                                .height(5.dp)
-                                .graphicsLayer { alpha = spotifyChromeAlpha }
-                                .shadow(2.dp, RoundedCornerShape(3.dp), clip = false)
-                                .clip(RoundedCornerShape(3.dp))
-                                .additiveChrome(LocalPlayerChrome.current)
-                                .background(chromeWhite(0.70f)),
-                        )
-                        // [p] is the shared album-to-panel transition. Keeping this in
-                        // composition until its final frame gives the caption a real
-                        // fade on both entry and exit, but removes its click target
-                        // entirely once lyrics or the queue owns the player.
-                        if (!hideSongStatus) {
-                            WhileShown({ !collapseAlmostDone }) {
-                                PlaybackOriginCaption(
-                                    text = playbackOriginText(song, playedBy),
-                                    onClick = openPlaybackOrigin,
-                                    textAlign = TextAlign.Center,
-                                    contentPadding = PaddingValues(start = PLAYER_GUTTER, end = PLAYER_GUTTER, bottom = 1.dp),
-                                    modifier = Modifier
-                                        .align(Alignment.BottomCenter)
-                                        .graphicsLayer { alpha = (1f - p()) * spotifyChromeAlpha },
-                                )
-                            }
-                        }
+                YumaToolbar(song, lyricsOpen || queueOpen, lyricsOpen, yumaGlass, !hideSongStatus,
+                    dismiss = { when { lyricsOpen -> closeLyrics(); queueOpen -> toggleQueue(); else -> onMinimize() } },
+                    menu = onOpenMenu, origin = if (lyricsOpen) ({ showLyricsProviders = true }) else openPlaybackOrigin)
                     }
 
                     // The queue measures against this host, not the shrinking space
@@ -4320,10 +4291,10 @@ fun NowPlayingScreen(
                             // song using the device's Liked playlist, which needs no
                             // account. YouTube downloads keep their account identity.
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                if (signedIn || song.usesDeviceLikes(signedIn)) {
+                                if (!lyricsOpen && !queueOpen && (signedIn || song.usesDeviceLikes(signedIn))) {
                                     val liked = likeStatus == LikeStatus.LIKE
                                     CircleGlyph(
-                                        icon = if (liked) BitChordIcons.StarFilled else BitChordIcons.Star,
+                                        icon = if (liked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                                         contentDescription = stringResource(
                                             if (liked) Res.string.remove_from_liked else Res.string.like,
                                         ),
@@ -4348,7 +4319,7 @@ fun NowPlayingScreen(
                                 // whichever way the controls are.
                                 val lyricsShareGlyphVisible = lyricsOpen && collapseDone && lyricsShareEnabled &&
                                     !lyrics.isNullOrEmpty() && (!lyricsControlsOpen || lyricPicker.picking)
-                                CircleGlyph(
+                                if (lyricsShareGlyphVisible || showRevertCue) CircleGlyph(
                                     icon = when {
                                         showRevertCue -> Icons.AutoMirrored.Rounded.Undo
                                         lyricsShareGlyphVisible && lyricPicker.picking -> Icons.Rounded.Close
@@ -4409,7 +4380,7 @@ fun NowPlayingScreen(
                                         .then(if (!frostOff) Modifier.hazeSource(queueHaze, zIndex = 1f) else Modifier),
                                 ) { particleProgress ->
                                     LyricsPanel(
-                                        lines = lyrics.orEmpty(),
+                                        lines = cleanLyrics.orEmpty(),
                                         subLines = lyricsTranslation.subLines,
                                         trackKey = song.videoId,
                                         playhead = lyricsPlayhead,
@@ -4419,7 +4390,7 @@ fun NowPlayingScreen(
                                         onSeekToLine = seekToLyric,
                                         controlsOpen = lyricsControlsOpen,
                                         onRevealControls = { lyricsControlsOpen = true },
-                                        onHideControls = { lyricsControlsOpen = false },
+                                        onHideControls = { if (!yumaImmersive) lyricsControlsOpen = false },
                                         translationProgress = particleProgress,
                                         onScrollingChange = { lyricsScrolling = it },
                                         canPick = lyricsShareEnabled,
@@ -4458,7 +4429,7 @@ fun NowPlayingScreen(
                                     // Not tappable on the way out: a disc at 20%
                                     // opacity is on its way to gone, not a target.
                                     LyricsToggles(
-                                        lyricsTranslation, lyrics, karaokeFeature, left = true,
+                                        lyricsTranslation, cleanLyrics, karaokeFeature, left = true,
                                         enabled = translateShown,
                                     )
                                 }
@@ -4468,7 +4439,7 @@ fun NowPlayingScreen(
                                         .graphicsLayer { alpha = translateFade },
                                 ) {
                                     LyricsToggles(
-                                        lyricsTranslation, lyrics, karaokeFeature, left = false,
+                                        lyricsTranslation, cleanLyrics, karaokeFeature, left = false,
                                         enabled = translateShown, onKaraokeTouch = { lyricsControlsTouches++ },
                                     )
                                 }
@@ -4634,7 +4605,7 @@ fun NowPlayingScreen(
                     // loading, "not available", status and blank lines titleMedium's
                     // 24sp, taller again in Devanagari or Thai — so every track change
                     // (sung line → loading line) grew the deck and shrank the sleeve.
-                    val lyricsPreviewHidden = hideLyricsPreview || !syncedLyricsEnabled
+                    val lyricsPreviewHidden = lyrics.isNullOrEmpty() || hideLyricsPreview || !syncedLyricsEnabled
                     // Animated, so opening the lyrics panel eases the controls down
                     // to make room for the source label rather than snapping them.
                     val lyricSlot by animateDpAsState(
@@ -4695,7 +4666,7 @@ fun NowPlayingScreen(
                         onScrub = onScrub,
                         onScrubFinished = onScrubFinished,
                     ) {
-                        PlaybackQualityLabel(
+                        if (yumaCodec) PlaybackQualityLabel(
                             song = song,
                             isLoading = isLoading,
                             modifier = Modifier
@@ -4713,10 +4684,13 @@ fun NowPlayingScreen(
                         onPrevious = onPrevious, onPlayPause = onPlayPause, onNext = onNext,
                         shuffleEnabled = shuffleEnabled, repeatMode = repeatMode,
                         onToggleShuffle = onToggleShuffle, onCycleRepeat = onCycleRepeat,
-                        locked = controlsLocked, palette = yumaPalette,
+                        locked = controlsLocked, palette = yumaPalette, 
+                        compact = lyricsOpen, lyrics = lyricsOpen, glass = yumaGlass,
                     )
                     }
-                    if (!hideVolumeBar) {
+                    if (lyricsOpen) {
+                        transport()
+                    } else if (!hideVolumeBar) {
                         // The transport rides midway between the two blocks it
                         // separates: the scrubber above it, and the volume bar and
                         // toggle row below, which sit close enough together to read
@@ -4742,14 +4716,14 @@ fun NowPlayingScreen(
                         // The scrubber draws its times 9dp above their slot, which
                         // leaves that much more visible room above; half of it moves
                         // from the top gap to the bottom one.
-                        val run = 8.dp + 12.dp + 6.dp + controlSpread + VOLUME_ROW_HEIGHT
+                        val run = 32.dp + controlSpread / 2
                         val lift = SCRUBBER_LABEL_LIFT / 2
                         Spacer(Modifier.height(run / 2 - lift))
                         transport()
                         Spacer(Modifier.height(run / 2 + lift))
                     }
 
-                    playerActions()
+                    if (!lyricsOpen) playerActions()
                     Spacer(Modifier.height(18.dp))
                     }
                     }

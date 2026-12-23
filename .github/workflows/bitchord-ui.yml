@@ -21,12 +21,12 @@ jobs:
         run: |
           bash gradlew :app:assembleProdDebug --max-workers=3 --continue
           find app/build/outputs/apk -name '*.apk'
-          cp "$(find app/build/outputs/apk -iname '*arm64*.apk' | head -1)" Freedom-Music-v1.0.3.apk
+          cp "$(find app/build/outputs/apk -iname '*arm64*.apk' | head -1)" Freedom-Music-v1.0.4.apk
           sdk=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
-          "$sdk/apksigner" verify --verbose Freedom-Music-v1.0.3.apk
-          "$sdk/aapt" dump badging Freedom-Music-v1.0.3.apk | grep -E '^package:|^application-label:|^native-code:'
+          "$sdk/apksigner" verify --verbose Freedom-Music-v1.0.4.apk
+          "$sdk/aapt" dump badging Freedom-Music-v1.0.4.apk | grep -E '^package:|^application-label:|^native-code:'
       - uses: actions/upload-artifact@v4
         with:
           name: Freedom-Music-v1
-          path: Freedom-Music-v1.0.3.apk
+          path: Freedom-Music-v1.0.4.apk
           if-no-files-found: error

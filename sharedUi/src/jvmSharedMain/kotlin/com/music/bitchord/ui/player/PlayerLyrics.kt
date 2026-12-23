@@ -381,7 +381,7 @@ private val GAP_ROW_SPACING = 16.dp
  * further out, which is most of the list.
  */
 private val LINE_FALLOFF_ALPHA = floatArrayOf(1f, 0.8f, 0.7f, 0.58f, 0.46f)
-private val LINE_FALLOFF_BLUR = arrayOf(0.dp, 1.dp, 1.dp, 1.7.dp, 2.4.dp)
+private val LINE_FALLOFF_BLUR = arrayOf(0.dp, 0.6.dp, 1.6.dp, 2.6.dp, 3.6.dp)
 
 /**
  * The same falloff for a phone, where the sung line is read from the top and
@@ -2611,7 +2611,7 @@ private fun PanelVoice(
     val lyricStyle = if (arabicScript) {
         val vazirmatn = Font(Res.font.vazirmatn_regular)
         remember(style, vazirmatn) { style.copy(fontFamily = FontFamily(vazirmatn)) }
-    } else style
+    } else style.forMalayalam(line.text)
     if (line.isWordSynced && !browsing) {
         // Every word-synced line goes through the sweep, not just the playing
         // one — a line that has already been sung is fully revealed and one
@@ -3271,7 +3271,18 @@ internal fun rememberLyricsTranslation(
             romanizationJob?.cancel()
         }
     }
-    val displayedLyrics = when (lyricsDisplayMode) {
+    val malayalamReading = remember(lyrics) {
+        lyrics?.takeIf { list -> list.any { it.text.hasMalayalam() } }?.map { line ->
+            line.copy(text = if (line.text.hasMalayalam()) malayalamLatin(line.text) else "", words = emptyList())
+        }
+    }
+    LaunchedEffect(trackId, translationLanguage, malayalamReading) {
+        if (malayalamReading != null && romanizationState == LyricsTranslationUiState.Idle) {
+            romanizationState = LyricsTranslationUiState.Ready(malayalamReading)
+            if (lyricsDisplayMode == LyricsDisplayMode.Original) lyricsDisplayMode = LyricsDisplayMode.Romanized
+        }
+    }
+    val displayedLyrics = if (malayalamReading != null && showingRomanization) lyrics.orEmpty() else when (lyricsDisplayMode) {
         LyricsDisplayMode.Translated ->
             (translationState as? LyricsTranslationUiState.Ready)?.lines ?: lyrics.orEmpty()
         LyricsDisplayMode.Romanized ->
@@ -3470,4 +3481,37 @@ private fun TextStyle.forMalayalam(text: String): TextStyle {
         lineHeight = if (large) 43.sp else if (size.value <= 16f) 24.sp else lineHeight,
         lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None),
     )
+}
+
+
+// Repair spaces inside graphemes, never the spaces separating actual words.
+private val brokenVowel = Regex("(?<=[\\u0D00-\\u0D7F])[\\s\\u00A0\\u200B]+(?=[\\u0D00-\\u0D03\\u0D3B-\\u0D4D\\u0D57\\u0D62\\u0D63])")
+private val brokenConjunct = Regex("(?<=\\u0D4D)[\\s\\u00A0\\u200B]+(?=[\\u0D15-\\u0D3A])")
+internal fun LyricLine.normalizedMalayalam(): LyricLine {
+    if (!text.hasMalayalam()) return this
+    val fixed = java.text.Normalizer.normalize(text.replace(brokenVowel, "").replace(brokenConjunct, ""),
+        java.text.Normalizer.Form.NFC)
+    // A changed UTF-16 length invalidates the source's word ranges. Keep its line timestamp.
+    return if (fixed == text) this else copy(text = fixed, words = emptyList())
+}
+
+private val malayalamConsonants = "കഖഗഘങചഛജഝഞടഠഡഢണതഥദധനപഫബഭമയരലവശഷസഹളഴറ".zip(
+    listOf("k","kh","g","gh","ng","ch","chh","j","jh","nj","t","th","d","dh","n",
+        "th","th","d","dh","n","p","ph","b","bh","m","y","r","l","v","sh","sh","s","h","l","zh","r")).toMap()
+private val malayalamVowels = "അആഇഈഉഊഋഎഏഐഒഓഔംഃൺൻർൽൾൿ".zip(
+    listOf("a","aa","i","ee","u","oo","ri","e","e","ai","o","o","au","m","h","n","n","r","l","l","k")).toMap()
+private val malayalamMarks = "ാിീുൂൃെേൈൊോൌൗ്".zip(
+    listOf("aa","i","ee","u","oo","ri","e","e","ai","o","o","au","au","")).toMap()
+private fun malayalamLatin(text: String): String = buildString {
+    var i = 0
+    while (i < text.length) {
+        val ch = text[i++]
+        if (ch == '\u200D' || ch == '\u200C') continue
+        val consonant = malayalamConsonants[ch]
+        if (consonant != null) {
+            append(consonant)
+            val vowel = text.getOrNull(i)?.let { malayalamMarks[it] }
+            if (vowel == null) append('a') else { append(vowel); i++ }
+        } else append(malayalamVowels[ch] ?: malayalamMarks[ch] ?: ch.toString())
+    }
 }

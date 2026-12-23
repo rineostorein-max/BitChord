@@ -104,6 +104,7 @@ import java.util.Locale
  */
 @Composable
 fun SongActionsMenu(
+    playerTools: (@Composable (sleep: () -> Unit, details: () -> Unit) -> Unit)? = null,
     song: Song,
     signedIn: Boolean,
     likeStatus: LikeStatus,
@@ -215,7 +216,11 @@ fun SongActionsMenu(
         var drawnAny = false
         fun startsGroup(): Boolean = drawnAny.also { drawnAny = true }
         val canRate = isOffline || signedIn
-        val shareAction = onShare?.takeIf { !isOffline }
+        val shareAction = onShare?.takeIf { !isOffline && playerTools == null }
+        if (playerTools != null) {
+            playerTools({ pickingSleepTimer = true }, { showingSongInfo = true })
+            startsGroup()
+        }
 
         // Leads with the actions it is opened for most, as tiles: the rating
         // — kept up after a tap, so the new state shows in place — and Share.
@@ -393,7 +398,7 @@ fun SongActionsMenu(
                 description = song.artist.takeIf { it.isNotBlank() },
             ) { onOpenArtist(creditedArtists) }
         }
-        ActionRow(SfIcons.Info, stringResource(R.string.song_info), accent = palette.accent) {
+        if (playerTools == null) ActionRow(SfIcons.Info, stringResource(R.string.song_info), accent = palette.accent) {
             showingSongInfo = true
         }
 
@@ -401,7 +406,7 @@ fun SongActionsMenu(
         // about the song as a thing in a library.
         if (showSleepTimer || onLyricsOffset != null || onAutomixOverview != null || onCopyLog != null) {
             if (startsGroup()) IosMenuSeparator()
-            if (showSleepTimer) {
+            if (showSleepTimer && playerTools == null) {
                 ActionRow(
                     icon = SfIcons.SleepTimer,
                     label = stringResource(R.string.sleep_timer),

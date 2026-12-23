@@ -2672,7 +2672,16 @@ private fun BitChordApp(
                         it.memberId == playback.startedBy
                     }?.displayName?.takeIf(String::isNotBlank)
             }
+        val glow by AppSettings.playerGlow.collectAsStateWithLifecycle()
+        val codec by AppSettings.playerCodec.collectAsStateWithLifecycle()
+        val immersive by AppSettings.playerImmersive.collectAsStateWithLifecycle()
+        val playerGlass by AppSettings.liquidGlass.collectAsStateWithLifecycle()
         NowPlayingScreen(
+            onMinimize = dismissPlayer,
+            yumaGlow = glow,
+            yumaCodec = codec,
+            yumaImmersive = immersive,
+            yumaGlass = playerGlass,
             song = displayedSong,
             playedBy = playedBy,
             accountName = account?.name,
@@ -4715,6 +4724,20 @@ private fun BitChordApp(
                     withContext(Dispatchers.IO) { AudioCache.holds(song.videoId) }
             }
             SongActionsMenu(
+                playerTools = if (fromPlayer && !fromQueue) {
+                    { sleep, details ->
+                        var pitch by remember(controller) { mutableStateOf(controller?.playbackParameters?.pitch ?: 1f) }
+                        com.music.bitchord.ui.components.YumaPlayerOptions(song, pitch,
+                            setPitch = { value ->
+                                controller?.let { c ->
+                                    c.playbackParameters = androidx.media3.common.PlaybackParameters(AppSettings.playbackSpeed.value, value)
+                                    pitch = value
+                                }
+                            },
+                            openPins = { id -> openPage(id, "Speed Dial", "", BrowseType.PLAYLIST) },
+                            sleep = sleep, share = share, details = details)
+                    }
+                } else null,
                 song = song,
                 fromQueue = fromQueue,
                 signedIn = signedIn,
@@ -5102,8 +5125,14 @@ private fun BitChordApp(
                             nowPlaying(playerSong)
                         }
                     }
-                    IosMenuPopover(
-                        item = songActions?.takeIf { songMenuOrigin == null && menuFromPlayer },
+                    com.music.bitchord.ui.components.YumaPlayerSheet(
+                    song = songActions?.takeIf { songMenuOrigin == null && menuFromPlayer && !menuFromQueue },
+                    haze = playerMenuHaze,
+                    dismiss = { songActions = null },
+                    body = songMenuBody,
+                )
+                IosMenuPopover(
+                    item = songActions?.takeIf { songMenuOrigin == null && menuFromPlayer && menuFromQueue },
                         anchor = songMenuAnchor,
                         onDismiss = { songActions = null },
                         backdrop = if (playerLiveCanvas) livePlayerBackdrop else playerBackdrop,

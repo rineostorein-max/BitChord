@@ -6,6 +6,11 @@
 package com.music.bitchord.ui.player
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
@@ -47,7 +52,7 @@ import com.music.bitchord.ui.haptics.rememberHaptics
 import org.jetbrains.compose.resources.stringResource
 
 @Composable
-internal fun YumaBackdrop(palette: MeshPalette, panel: Boolean, video: Boolean) {
+internal fun YumaBackdrop(palette: MeshPalette, panel: Boolean, video: Boolean, glowEnabled: Boolean, immersive: Boolean, glass: Boolean) {
     val seed = palette.colors.firstOrNull() ?: Color(0xFF464451)
     val bg by animateColorAsState(lerp(seed, Color(0xFF101016), 0.37f), tween(620), label = "albumTone")
     val glow by animateColorAsState(palette.colors.getOrNull(1) ?: seed, tween(620), label = "coverGlow")
@@ -65,8 +70,11 @@ internal fun YumaBackdrop(palette: MeshPalette, panel: Boolean, video: Boolean) 
             center = Offset(size.width * 0.46f, size.height * 0.31f),
             radius = size.width.coerceAtLeast(1f) * 0.74f)
         onDrawBehind {
-            drawRect(shade)
-            if (!video && !panel) drawRect(aura)
+            if (immersive && glass) {
+                drawRect(Color.Black.copy(alpha = if (video) 0.08f else 0.35f))
+                drawRect(shade, alpha = 0.32f)
+            } else drawRect(shade)
+            if (!video && !panel && glowEnabled) drawRect(aura)
             if (panel) drawRect(charcoal.copy(alpha = 0.44f))
         }
     })
@@ -93,7 +101,7 @@ internal fun YumaTransport(
     isPlaying: Boolean, isLoading: Boolean, previousEnabled: Boolean, nextEnabled: Boolean,
     onPrevious: () -> Unit, onPlayPause: () -> Unit, onNext: () -> Unit,
     shuffleEnabled: Boolean, repeatMode: Int, onToggleShuffle: () -> Unit, onCycleRepeat: () -> Unit,
-    locked: Boolean, palette: MeshPalette, compact: Boolean = false,
+    locked: Boolean, palette: MeshPalette, compact: Boolean = false, lyrics: Boolean = false, glass: Boolean = true,
 ) {
     val accent by animateColorAsState(lerp(palette.colors.firstOrNull() ?: Color.White, Color.White, 0.76f),
         tween(500), label = "transportAccent")
@@ -102,11 +110,11 @@ internal fun YumaTransport(
         Box(Modifier.fillMaxWidth().height(if (compact) 76.dp else 92.dp), contentAlignment = Alignment.Center) {
             Row(Modifier.widthIn(max = 360.dp).fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                YumaKey(BitChordIcons.QueueShuffle, stringResource(Res.string.queue_shuffle), !locked,
+                if (!lyrics) YumaKey(BitChordIcons.QueueShuffle, stringResource(Res.string.queue_shuffle), !locked,
                     shuffleEnabled, Modifier.size(46.dp), onToggleShuffle)
                 Spacer(Modifier.width(6.dp))
                 Row(Modifier.weight(1f).height(if (compact) 68.dp else 84.dp)
-                    .clip(CircleShape).background(accent.copy(alpha = 0.12f))
+                    .clip(CircleShape).background(if (glass) Color.White.copy(alpha = 0.13f) else Color(0xFF29292E))
                     .border(0.5.dp, Brush.verticalGradient(listOf(accent.copy(alpha = 0.34f),
                         accent.copy(alpha = 0.10f))), CircleShape).padding(horizontal = 4.dp),
                     verticalAlignment = Alignment.CenterVertically) {
@@ -114,23 +122,25 @@ internal fun YumaTransport(
                         null, Modifier.weight(1f).height(56.dp), onPrevious)
                     Box(Modifier.weight(1.22f), contentAlignment = Alignment.Center) {
                         Box(Modifier.sizeIn(maxWidth = 68.dp, maxHeight = if (compact) 56.dp else 68.dp)
-                            .aspectRatio(1f).clip(CircleShape).background(accent)
+                            .aspectRatio(1f).clip(CircleShape).background(if (glass) Color.White else accent)
                             .clickable(enabled = !isLoading && !locked) {
                                 feedback.play(if (isPlaying) Haptic.Pause else Haptic.Resume)
                                 onPlayPause()
                             }, contentAlignment = Alignment.Center) {
                             if (isLoading) CircularProgressIndicator(Modifier.size(30.dp),
                                 color = Color(0xFF121212), strokeWidth = 3.dp)
-                            else Icon(if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                            else Crossfade(targetState = isPlaying, animationSpec = tween(160), label = "Playback") { playing ->
+                                Icon(if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                                 contentDescription = stringResource(if (isPlaying) Res.string.pause else Res.string.play),
                                 modifier = Modifier.size(46.dp), tint = Color(0xFF121212))
+                            }
                         }
                     }
                     YumaKey(Icons.Rounded.SkipNext, stringResource(Res.string.widget_next), nextEnabled,
                         null, Modifier.weight(1f).height(56.dp), onNext)
                 }
                 Spacer(Modifier.width(6.dp))
-                YumaKey(if (repeatMode == RepeatModes.ONE) BitChordIcons.QueueRepeatOne else BitChordIcons.QueueRepeat,
+                if (!lyrics) YumaKey(if (repeatMode == RepeatModes.ONE) BitChordIcons.QueueRepeatOne else BitChordIcons.QueueRepeat,
                     stringResource(when (repeatMode) {
                         RepeatModes.ONE -> Res.string.repeat_one
                         RepeatModes.ALL -> Res.string.repeat_all
@@ -163,5 +173,32 @@ internal fun YumaCurrentTrack(song: Song, menu: () -> Unit) {
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Text("•••", color = Color.White, modifier = Modifier.padding(horizontal = 6.dp))
+    }
+}
+
+@Composable
+internal fun YumaToolbar(song: Song, panel: Boolean, lyrics: Boolean, glass: Boolean, showStatus: Boolean,
+    dismiss: () -> Unit, menu: () -> Unit, origin: () -> Unit) {
+    val shape = RoundedCornerShape(32.dp)
+    val shade = if (!glass) Color(0xFF212123) else Color.Black.copy(alpha = if (panel) 0.84f else 0.18f)
+    Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp).height(54.dp)
+        .then(if (panel) Modifier.clip(shape).background(shade)
+            .border(0.6.dp, Color.White.copy(alpha = 0.15f), shape) else Modifier),
+        verticalAlignment = Alignment.CenterVertically) {
+        val key = Modifier.size(44.dp).clip(CircleShape)
+            .background(if (panel) Color.Transparent else shade)
+        Box(key.clickable(onClick = dismiss), contentAlignment = Alignment.Center) {
+            Icon(Icons.Rounded.KeyboardArrowDown, "Collapse", tint = Color.White, modifier = Modifier.size(28.dp))
+        }
+        Column(Modifier.weight(1f).padding(horizontal = 10.dp).clickable(onClick = origin),
+            horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(if (lyrics) "Lyrics" else if (panel) "Up Next" else "Now Playing", color = Color.White, fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (showStatus && !panel) Text(song.albumName?.takeIf { it.isNotBlank() } ?: "Music ♫",
+                color = Color.White.copy(alpha = 0.82f), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        Box(key.clickable(onClick = menu), contentAlignment = Alignment.Center) {
+            Icon(Icons.Rounded.MoreVert, stringResource(Res.string.more), tint = Color.White)
+        }
     }
 }
