@@ -13,7 +13,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: Freedom-Music-v1
-          run-id: 51411824023
+          run-id: 51421528034
           github-token: ${{ github.token }}
       - name: Verify APK on emulator
         run: |
@@ -46,7 +46,7 @@ jobs:
           adb shell settings put global animator_duration_scale 0
           adb shell cmd connectivity airplane-mode enable
           adb shell svc wifi disable
-          adb install -g Freedom-Music-v1.0.8.apk
+          adb install -g Freedom-Music-v1.0.9.apk
           sleep 6
           adb shell monkey -p in.freedom.music.bitchord -c android.intent.category.LAUNCHER 1
           mkdir -p checks
@@ -95,18 +95,29 @@ jobs:
           print('CHECK info',names(nodes)[:20])
           shot('info')
           nodes=back()
-          nodes=tap(nodes,'Library',356,1420)
-          for i,label in enumerate(['Offline songs','Liked songs','Recently played','Create playlist']):
-              if 'Create playlist' not in names(nodes): nodes=tap(nodes,'Library',356,1420)
-              nodes=tap(nodes,label,160 if i%2==0 else 540,225 if i<2 else 340)
-              print('CHECK',label,[(n.get('text'),n.get('bounds')) for n in nodes if n.get('text')==label],names(nodes)[:10])
-              if i in [0,3]:shot('library'+str(i))
-              nodes=back()
           nodes=tap(nodes,'Settings',620,1430)
-          shell('input','swipe',350,1250,350,220,420)
+          print('CHECK settings',names(nodes))
+          shot('settings')
+          if 'Downloads' not in names(nodes):
+              shell('input','swipe',350,1250,350,520,420)
+              nodes=dump()
+          nodes=tap(nodes,'Downloads',300,700)
+          print('CHECK downloads',names(nodes)[:32])
+          shot('downloads')
+          nodes=back()
+          nodes=tap(nodes,'Home',100,1440)
+          shell('cmd','connectivity','airplane-mode','disable')
+          shell('svc','data','enable')
+          time.sleep(14)
           nodes=dump()
-          print('CHECK settings',names(nodes)[-20:])
-          shell('input','keyevent',4)
+          print('CHECK home',names(nodes)[:15])
+          shot('online')
+          shell('input','swipe',350,320,350,1280,530)
+          time.sleep(8)
+          print('CHECK refreshed',names(dump())[:15])
+          shot('refresh')
+          shell('cmd','connectivity','airplane-mode','enable')
+          time.sleep(3)
           import wave
           with wave.open('/tmp/PlayerCheck.wav','wb') as w:
               w.setparams((1,2,16000,0,'NONE',''))
@@ -121,6 +132,19 @@ jobs:
               if 'Now Playing' in names(nodes):
                   print('FOOTER',[(n.get('text') or n.get('content-desc'),n.get('bounds')) for n in nodes[-12:]])
                   shot('player')
+          import base64,gzip
+          open('/tmp/Verse.flac','wb').write(gzip.decompress(base64.b64decode('H4sICOYjLGsAA3NhbXBsZTIuZmxhYwB11FlMVHccxfEroLIIiIpSpTAKVVEZ7iBbkUVBqRZwQ8UFKOtUBEQZETFqghVLQFqjtI0a2lq3iXv0jokaW427sUabSjW08TZaQVM3oohRM/19hxcf7AMzn8ncP3fOOTDmtLxkRVGGGRSDPHkoiqdzu/JU8Q5S3t7bc2D3nPoO64/BuU86xzSvU5TWPnJNWt5yc5TJGG00qWOd5PU++SmtrigusMQvUNVYVTWqarau7dVtNbp2RNcO69ovBl2zyVP3C1075HjPqtsaHY817hwMN3UfPKhrmsFxfr3jysb/uT4ivPt6q+NXyo1+5ia2Rjm703H26HvvNUA+btHigvLCoor4d6PYu266Kr/Km1lm2OOKUA2ATmeF676FzueE7Y+hyw1h2RewZ4uwx2vY647QZoG9bwlve0DXF8LE/dCtQ5jxO3R/LWzLgh5vhA3BsM8DodcU6PlYmG+CXm3CluPQWxeeOAP7nhJu64A+J4Qv62G/o8JkJ9hfE4athAO2C/cOgr67hRfK4cBDwoo2OMgqDPgB+tUKu2LgB2uFTePh4Aah4RIcsoE/hMPQf4vw8l/ww++Fu3bBgO+EPqEwcKNw9WxoCCV8Khw6ikocrQ8LIvxJGBRMJWdhsInwB+FHUVTSAocnEj4HjoihkuFwpC9j1cCQfkz4Co4awlhL4Wh/JnSDY9wYqxCGejGhPzT2ZqwmGKYw4b9QzSb8HWiaTyV7YHgG4cPg2FlUkgkjJhA+FkamUEkSjJpG+CswejKVHIExRYzlCz/OZ8IyGFvCWP/AcaVM2AzjqhnrKYxfw4R1MKGKsRSYuIQJV8Dx7kLjRDjBU5gUB5NchJ0aTHYWbr0KJw4UBm6Hk3yEltswxU94cQb8JJB/7hA4OVyY/hWcEikc2gk/jRN+swamjhO+6gXTjMJVJTA9RNi3P5zKt8vObXDaCOGlu3D6SuGD63DGamGtFc5cJjQZYIZFmD0XzjILb0XC2XlCLR3OWcha52FmOV9Ep+DcJGH9YDhvkvB+PpyfJpz5EC5IFSZsglk5wpN2mD1P+MeXMGe6sMAbfpYp9K6CuQ8JXwzzHlGJD8y/R/gtsOAulfwNCzsJvwEWPaOS59DcRfhV8HM7lbjAhb8x1g5YfJMJW+GiPxkrA5a0MuFoWHqNsVJg2WUmTICLTzPWMVh+kQmvwSVbCf8WLm2mklpY0UR4T2jZTCWVcNl6wvvByhoqyYXL6wjfDqu+ppKNcMVPjBVt76p0rXays1F0xH/W6L1NSQYAAA==')))
+          sp.check_call(['adb','push','/tmp/Verse.flac','/sdcard/Music/Verse.flac'])
+          shell('am','broadcast','-a','android.intent.action.MEDIA_SCANNER_SCAN_FILE','-d','file:///sdcard/Music/Verse.flac')
+          time.sleep(3)
+          shell('am','start','-a','android.intent.action.VIEW','-d','file:///sdcard/Music/Verse.flac','-t','audio/flac','-p','in.freedom.music.bitchord')
+          time.sleep(4)
+          nodes=dump()
+          print('CHECK lyrics',names(nodes)[-22:])
+          shot('verse')
+          time.sleep(14)
+          print('CHECK next lyric',names(dump())[-22:])
+          shot('verse2')
           PY
           timeout 10 adb logcat -d -s AndroidRuntime:E | tail -40
       - uses: actions/upload-artifact@v4
