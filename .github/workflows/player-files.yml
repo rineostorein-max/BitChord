@@ -1,4 +1,4 @@
-name: Player source inventory
+name: Home and Library source inventory
 on:
   push:
     branches: [freedom-music/player-inspect]
@@ -11,12 +11,18 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - run: |
+          git ls-files | grep -Ei '(Home|Library|History|Downloads|OfflinePlaylist|Song.kt|ListenStats|PlaybackStats|NetworkMonitor).*kt$'
+          git grep -nE 'fun HomeScreen\(|fun LibraryScreen\(|data class Song\(' -- '*.kt'
       - uses: actions/checkout@v4
         with:
           repository: rineostorein-max/YumaPlayer
           path: yuma
           persist-credentials: false
-      - run: |
-          git grep -nE 'NowPlayingScreen\(|PlayerSettingsSource|fun .*SongMenu\(|fun .*PlayerMenu\(|fun .*Equalizer|fun .*PlaybackSpeed|fun .*SleepTimer|fun .*PinSong|fun .*SongDetails|fun .*AudioEffects|class LyricLine' -- 'app/src/**/*.kt' 'sharedUi/src/**/*.kt'
-          git ls-files | grep -Ei '(SongMenu|PlayerMenu|Equalizer|SleepTimer|SpeedSheet|PlaybackSpeed|LyricsParser|lyricsrepository|NowPlaying|AppShell|SettingsStore).*kt$'
-          cd yuma && git ls-files | grep -E 'FullPlayerOptionsMenu|CustomizationMenuContent|LyricsDisplayView|PlayerLayout.kt|PlayerQueueLayer|PlayerCoverCard|PlayerBlurBackdrop|PlayerMenuContent|SettingsMenuContent|PlayerLyricsLayer|PlayerMetadata'
+      - run: cd yuma && git ls-files | grep -Ei '(Recommen|Personaliz|HomeViewModel|HomeRank).*kt$'
+      - uses: actions/checkout@v4
+        with:
+          repository: rineostorein-max/Friday-Music
+          path: friday
+          persist-credentials: false
+      - run: cd friday && git ls-files lib | grep -Ei '(librar|playlist|main.dart)'
