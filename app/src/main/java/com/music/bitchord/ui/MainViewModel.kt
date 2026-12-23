@@ -177,6 +177,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      * so the feed can say more is coming instead of just ending mid-load.
      */
     private val _homePendingShelves = MutableStateFlow(0)
+    val homePendingShelves: StateFlow<Int> = _homePendingShelves.asStateFlow()
 
     /** True whenever shelves are still due at the end of the feed, from either source. */
     val homeLoadingMore: StateFlow<Boolean> =
@@ -437,7 +438,23 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         // dropped as a duplicate, and leave the track marked as being looked up
         // by nobody — which is what left a paused track loading for ever, since
         // pausing is when the duration is most likely to arrive a frame late.
-        if (localUri == null && durationMs <= 0L) return
+        if (localUri == null && durationMs <= 0L) {
+            if (currentLyricsRequest?.videoId != videoId) {
+                lyricsJob?.cancel()
+                lyricsGeneration++
+                lyricsFor = null
+                currentLyricsRequest = LyricsRequest(videoId, title, artist, durationMs, album)
+                _lyrics.value = null
+                _lyricsSource.value = null
+                _lyricsChecked.value = sources.isEmpty()
+                val waiting = lyricsGeneration
+                lyricsJob = viewModelScope.launch {
+                    delay(15000L)
+                    if (waiting == lyricsGeneration) _lyricsChecked.value = true
+                }
+            }
+            return
+        }
         lyricsFor = key
         lyricsGeneration += 1
         val generation = lyricsGeneration
@@ -484,6 +501,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             if (durationMs <= 0L) {
                 // Duration arrives a beat after the track does; wait for it.
                 lyricsFor = null
+                if (generation == lyricsGeneration) _lyricsChecked.value = true
                 return@launch
             }
             val found = LyricsRepository.lyrics(
@@ -1771,7 +1789,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val identity = listenerKey()
         _refreshing.value = _refreshing.value + feed
         viewModelScope.launch {
-            when (feed) {
+            try {
+                when (feed) {
                 // A chip's feed refreshes on its own; the whole feed waits
                 // underneath, as it was, until the chip is left.
                 Feed.HOME -> _selectedHomeChip.value?.let { fetchHomeChip(it, identity, keepShown = true) }
@@ -1779,8 +1798,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 Feed.EXPLORE -> fetchExplore()
                 Feed.LIBRARY -> fetchLibrary(identity)
                 Feed.MIXES -> fetchMixes(identity)
+                }
+            } finally {
+                _refreshing.value = _refreshing.value - feed
             }
-            _refreshing.value = _refreshing.value - feed
         }
     }
 
@@ -2077,6 +2098,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private fun homeShelfRequestSettled(identity: String?, generation: Long) {
         if (!isCurrentHomeLoad(identity, generation)) return
         _homePendingShelves.value = (_homePendingShelves.value - 1).coerceAtLeast(0)
+        if (_homePendingShelves.value == 0 && _home.value is UiState.Loading) {
+            _home.value = UiState.Error("Could not load songs. Please retry.")
+        }
     }
 
     private fun isCurrentHomeLoad(identity: String?, generation: Long) =
@@ -2126,12 +2150,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      */
     fun loadMoreHome() {
         val token = homeContinuation ?: return
-        if (_homeLoadingMore.value) return
+        if (_homeLoadingMore.value || Feed.HOME in _refreshing.value) return
+        val generation = homeLoadGeneration.get()
         val identity = listenerKey()
         _homeLoadingMore.value = true
         viewModelScope.launch {
             YtMusicRepository.moreHome(token).onSuccess { feed ->
-                if (identity == listenerKey()) {
+                if (isCurrentHomeLoad(identity, generation) && homeContinuation == token &&
+                    Feed.HOME !in _refreshing.value) {
                     val existing = (_home.value as? UiState.Success)?.data ?: emptyList()
                     val added = feed.shelves.withoutRepeatsOf(existing)
                         .filter { homeSeenTitles.add(it.title.lowercase(Locale.ROOT)) }

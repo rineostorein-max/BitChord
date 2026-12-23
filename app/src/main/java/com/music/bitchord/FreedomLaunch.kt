@@ -31,21 +31,28 @@ import com.music.bitchord.ui.components.liquidGlass
 import com.music.bitchord.ui.components.topBarHeight
 import kotlinx.coroutines.delay
 
+internal val LocalFreedomReady = staticCompositionLocalOf<() -> Unit> { {} }
+
 @Composable
 internal fun FreedomLaunch(show: Boolean, content: @Composable () -> Unit) {
     var visible by remember { mutableStateOf(show) }
     var ready by remember { mutableStateOf(!show) }
+    val loaded = remember { kotlinx.coroutines.CompletableDeferred<Unit>() }
+    val report = remember { { loaded.complete(Unit); Unit } }
     LaunchedEffect(Unit) {
         if (!AppSettings.onboardingComplete.value) AppSettings.setOnboardingComplete()
         if (show) {
             withFrameNanos { }
             ready = true
-            delay(850)
+            // Allow a failed connection or a deep link to leave the splash too.
+            delay(650)
+            kotlinx.coroutines.withTimeoutOrNull(15_000L) { loaded.await() }
+            withFrameNanos { }
             visible = false
         }
     }
     Box(Modifier.fillMaxSize()) {
-        if (ready) content()
+        if (ready) CompositionLocalProvider(LocalFreedomReady provides report) { content() }
         if (visible) {
             Box(Modifier.fillMaxSize().background(Color.Black).pointerInput(Unit) {
                 awaitEachGesture {

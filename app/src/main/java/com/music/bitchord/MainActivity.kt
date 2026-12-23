@@ -921,16 +921,7 @@ private fun BitChordApp(
             homeState
         }
     }
-    var previousHome by remember(hideHomeVideos, hideRecents) { mutableStateOf<UiState<List<HomeShelf>>?>(null) }
-    LaunchedEffect(visibleHomeState) {
-        val loaded = visibleHomeState as? UiState.Success
-        if (loaded != null && loaded.data.isNotEmpty()) previousHome = loaded
-    }
-    val stableHome = when {
-        visibleHomeState is UiState.Loading -> previousHome ?: visibleHomeState
-        visibleHomeState is UiState.Success && visibleHomeState.data.isEmpty() -> previousHome ?: visibleHomeState
-        else -> visibleHomeState
-    }
+    val pendingShelves by viewModel.homePendingShelves.collectAsStateWithLifecycle()
     val homeLoadingMore by viewModel.homeLoadingMore.collectAsStateWithLifecycle()
     val homeChips by viewModel.homeChips.collectAsStateWithLifecycle()
     val selectedHomeChip by viewModel.selectedHomeChip.collectAsStateWithLifecycle()
@@ -1343,6 +1334,20 @@ private fun BitChordApp(
         selectedTab == TAB_EXPLORE -> MainViewModel.Feed.EXPLORE
         selectedTab == TAB_LIBRARY -> MainViewModel.Feed.LIBRARY
         else -> null
+    }
+    val homeRefreshing = MainViewModel.Feed.HOME in refreshing
+    val homePage = rememberFreedomFeed(
+        visibleHomeState, homeChips, player.song?.videoId,
+        pending = pendingShelves > 0 || homeRecentlyPlayedLoading,
+        refreshing = homeRefreshing && selectedHomeChip == null,
+        active = currentFeed == MainViewModel.Feed.HOME && selectedHomeChip == null,
+    )
+    val reportReady = LocalFreedomReady.current
+    LaunchedEffect(currentFeed, freedomOnline, homePage.state, selectedHomeChip, visibleHomeChipFeed) {
+        if (freedomOnline && (currentFeed != MainViewModel.Feed.HOME ||
+            (if (selectedHomeChip != null) visibleHomeChipFeed else homePage.state) !is UiState.Loading)) {
+            reportReady()
+        }
     }
     // The lead shelf is listening history, so opening Home after playing
     // something is exactly when it needs re-fetching.
@@ -3658,10 +3663,8 @@ private fun BitChordApp(
                             playFrom(songs, index, QueueSource("Offline songs", PlaybackSourceType.HOME))
                         }, openSongMenu)
                     } else HomeScreen(
-                                    suggestions = if (selectedHomeChip == null) rememberFreedomSuggestions(
-                                        stableHome, player.song?.videoId, MainViewModel.Feed.HOME in refreshing
-                                    ) else emptyList(),
-                                    state = if (selectedHomeChip != null) visibleHomeChipFeed else stableHome,
+                                    suggestions = if (selectedHomeChip == null) homePage.suggestions else emptyList(),
+                                    state = if (selectedHomeChip != null) visibleHomeChipFeed else homePage.state,
                                     listState = homeListState,
                                     currentSong = player.song,
                                     isPlaying = player.isPlaying,
@@ -3692,13 +3695,13 @@ private fun BitChordApp(
                                     onRetry = {
                                         selectedHomeChip?.let(viewModel::selectHomeChip) ?: viewModel.loadHome()
                                     },
-                                    refreshing = MainViewModel.Feed.HOME in refreshing,
+                                    refreshing = homeRefreshing || (selectedHomeChip == null && homePage.refreshing),
                                     onRefresh = { viewModel.refresh(MainViewModel.Feed.HOME) },
                                     pullState = homePull,
                                     contentPadding = listPadding,
                                     onLoadMore = if (selectedHomeChip != null) viewModel::loadMoreHomeChip else viewModel::loadMoreHome,
                                     loadingMore = if (selectedHomeChip != null) homeChipLoadingMore else homeLoadingMore,
-                                    chips = homeChips,
+                                    chips = if (selectedHomeChip == null) homePage.chips else homeChips,
                                     selectedChip = selectedHomeChip,
                                     onChipSelect = if (hideHomeChips) null else { chip ->
                                         viewModel.selectHomeChip(chip)

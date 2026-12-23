@@ -3299,7 +3299,7 @@ internal fun LyricLine.normalizedMalayalam(): LyricLine {
 @Composable
 internal fun FreedomLyricPreview(
     lines: List<LyricLine>, track: String, playhead: LyricPlayhead, playing: Boolean,
-    onExpand: () -> Unit,
+    loading: Boolean, onExpand: () -> Unit,
 ) {
     val sung = remember(track, lines) { lines.filterNot { it.isGap || it.text.isBlank() } }
     val timed = remember(lines) { lines.any { it.timeMs > 0L } }
@@ -3315,12 +3315,12 @@ internal fun FreedomLyricPreview(
         lines.getOrNull(index)?.takeUnless { it.isGap || it.text.isBlank() } ?: sung.firstOrNull { it.timeMs >= (lines.getOrNull(index)?.timeMs ?: 0L) }
             ?: sung.lastOrNull()
     } else sung.firstOrNull()
-    val label = line?.text?.trim() ?: "No Lyrics"
+    val label = line?.text?.trim() ?: if (loading) "Loading lyrics…" else "No Lyrics"
     Box(Modifier.fillMaxWidth()
         .clickable(enabled = line != null, onClick = onExpand)
-        .padding(horizontal = 14.dp, vertical = 12.dp), contentAlignment = Alignment.Center) {
-        Text(text = label, style = TextStyle(fontSize = 16.sp, lineHeight = 24.sp,
-            fontWeight = FontWeight.Medium).forMalayalam(label),
+        .padding(horizontal = 12.dp, vertical = 8.dp), contentAlignment = Alignment.Center) {
+        Text(text = label, style = TextStyle(fontSize = 20.sp, lineHeight = 28.sp,
+            fontWeight = FontWeight.SemiBold).forMalayalam(label).copy(fontSize = 20.sp, lineHeight = 30.sp),
             textAlign = TextAlign.Center, color = Color.White.copy(alpha = if (line == null) 0.65f else 1f),
             maxLines = 2, overflow = TextOverflow.Ellipsis)
     }

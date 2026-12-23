@@ -71,29 +71,55 @@ internal fun rememberFreedomNetwork(): Boolean {
     return connected
 }
 
-// The local listening window follows YumaPlayer's HomeLocalRecommendationsUseCase.
-// Rank only songs in the user's existing home feed. No additional network requests.
+// Publish the songs, filters and ranked suggestions in one snapshot.
+internal data class FreedomFeed(
+    val state: UiState<List<HomeShelf>>,
+    val chips: List<HomeChip> = emptyList(),
+    val suggestions: List<ShelfItem> = emptyList(),
+    val refreshing: Boolean = false,
+)
+
 @Composable
-internal fun rememberFreedomSuggestions(feed: UiState<List<HomeShelf>>, current: String?, refreshing: Boolean): List<ShelfItem> {
-    val shelves = (feed as? UiState.Success)?.data.orEmpty()
-    val profile by produceState<com.music.bitchord.data.stats.ReplaySummary?>(null, current, refreshing) {
-        if (!refreshing) {
-            val latest = withContext(Dispatchers.IO) {
-                runCatching {
-                    ListeningStats.summary(ReplayPeriod.THIS_WEEK).takeIf { it.songs.size >= 5 }
-                        ?: ListeningStats.summary(ReplayPeriod.THIS_MONTH).takeIf { it.songs.isNotEmpty() }
-                        ?: ListeningStats.summary(ReplayPeriod.ALL_TIME)
-                }.getOrNull()
-            }
-            if (latest != null) value = latest
+internal fun rememberFreedomFeed(
+    feed: UiState<List<HomeShelf>>, chips: List<HomeChip>, current: String?,
+    pending: Boolean, refreshing: Boolean, active: Boolean
+): FreedomFeed {
+    var shown by remember { mutableStateOf(FreedomFeed(UiState.Loading)) }
+    LaunchedEffect(feed, chips, current, pending, refreshing, active) {
+        if (!active) return@LaunchedEffect
+        if (refreshing) {
+            shown = shown.copy(refreshing = true)
+            return@LaunchedEffect
         }
+        if (pending || feed is UiState.Loading) return@LaunchedEffect
+        if (feed !is UiState.Success) {
+            shown = if (shown.state is UiState.Success) shown.copy(refreshing = false) else FreedomFeed(feed)
+            return@LaunchedEffect
+        }
+        val suggestions = withContext(Dispatchers.Default) {
+            try {
+                val taste = ListeningStats.summary(ReplayPeriod.ALL_TIME)
+                if (taste.songs.isEmpty()) emptyList() else rankHome(feed.data, taste, current)
+            } catch (cancel: kotlinx.coroutines.CancellationException) {
+                throw cancel
+            } catch (_: Exception) {
+                emptyList()
+            }
+        }
+        shown = FreedomFeed(feed, chips, suggestions)
     }
-    val taste = profile ?: return emptyList()
-    val result by produceState<List<ShelfItem>>(emptyList(), shelves, taste, current) {
-        value = withContext(Dispatchers.Default) {
-            val played = taste.songs.associate { it.song.videoId to (it.plays * 2.0 + it.ms / 60000.0) }
-            val performers = taste.artists.take(15).map { it.title.lowercase() }.filter { it.length > 1 }
-            val genres = taste.genres.take(6).map { it.title.lowercase() }.filter { it.isNotBlank() }
+    return shown
+}
+
+private fun rankHome(shelves: List<HomeShelf>, taste: com.music.bitchord.data.stats.ReplaySummary,
+                     current: String?): List<ShelfItem> {
+            val played = taste.songs.associate { it.song.videoId to
+                (it.plays * 3.0 + (it.ms / 60000.0).coerceAtMost(it.plays * 5.0)) }
+            val performers = taste.artists.sortedByDescending { it.plays }.take(25)
+                .map { it.title.lowercase() }.filter { it.length > 1 }
+            val genres = taste.genres.sortedByDescending { it.plays }.take(10)
+                .map { it.title.lowercase() }.filter { it.isNotBlank() }
+            fun tags(artist: String) = com.music.bitchord.data.stats.ArtistFacts.genresFor(artist).joinToString(" ")
             val categories = listOf("malayalam","tamil","hindi","telugu","kannada","punjabi","k-pop","rap","hip hop","classical","rock","pop","lofi","devotional","romantic","folk","jazz","dance","acoustic","indie","മലയാളം","remix","melody","love","sad","chill","party","workout","sufi","ghazal","instrumental","electronic")
             val bySong = shelves.flatMap { shelf -> shelf.items.mapNotNull { song ->
                 song.videoId?.let { it to shelf.title.lowercase() }
@@ -107,7 +133,7 @@ internal fun rememberFreedomSuggestions(feed: UiState<List<HomeShelf>>, current:
             }
             val labels = taste.songs.map { entry ->
                 val song = entry.song
-                categoryText(listOf(song.title, song.albumName.orEmpty(), song.artist,
+                categoryText(listOf(song.title, song.albumName.orEmpty(), song.artist, tags(song.artist),
                     bySong[song.videoId].orEmpty().joinToString(" ")).joinToString(" ")) to
                     (played[song.videoId] ?: 0.0)
             }
@@ -115,25 +141,23 @@ internal fun rememberFreedomSuggestions(feed: UiState<List<HomeShelf>>, current:
                 labels.sumOf { (label, weight) -> if (label.contains(tag)) weight else 0.0 }
             }.filterValues { it > 0.0 }.entries.sortedByDescending { it.value }.take(5)
             val maximum = affinity.firstOrNull()?.value ?: 1.0
-            shelves.flatMap { shelf ->
+            return shelves.flatMap { shelf ->
                 val caption = (shelf.title + " " + shelf.subtitle).lowercase()
                 val overlap = shelf.items.sumOf { it.videoId?.let { id -> played[id] } ?: 0.0 }
                 shelf.items.mapNotNull { item ->
                     val id = item.videoId ?: return@mapNotNull null
                     if (id.isBlank() || id == current) return@mapNotNull null
-                    val label = categoryText(caption + " " + item.title.lowercase() + " " + item.subtitle.lowercase())
+                    val artistName = item.subtitle.substringBefore('•').trim()
+                    val label = categoryText(caption + " " + item.title + " " + item.subtitle + " " + tags(artistName))
                     val genre = genres.indexOfFirst { label.contains(it) }
                     val artist = performers.indexOfFirst { item.subtitle.contains(it, true) }
                     val category = affinity.firstOrNull { label.contains(it.key) }
-                    val score = (category?.let { 100.0 * it.value / maximum } ?: 0.0) +
-                        overlap.coerceAtMost(15.0) + (if (genre >= 0) 48 - genre * 4 else 0) +
-                        (if (artist >= 0) 28 - artist else 0)
-                    if (score <= 0) null else item to (score * if (id in played) 0.55 else 1.0)
+                    val score = (category?.let { 150.0 * it.value / maximum } ?: 0.0) +
+                        overlap.coerceAtMost(15.0) + (if (genre >= 0) 42 - genre * 3 else 0) +
+                        (if (artist >= 0) 34 - artist else 0) + (played[id] ?: 0.0).coerceAtMost(18.0)
+                    if (score <= 0) null else item to (score * if (id in played) 0.85 else 1.0)
                 }
             }.sortedByDescending { it.second }.distinctBy { it.first.videoId }.take(12).map { it.first }
-        }
-    }
-    return result
 }
 
 internal fun isFreedomLiked(song: Song, lists: List<LocalPlaylist>, offline: List<OfflinePlaylist>): Boolean =
@@ -374,6 +398,10 @@ internal fun FreedomTracks(section: String, padding: PaddingValues, back: (() ->
         }
     }
     val tracks = songs.orEmpty()
+    val reportReady = LocalFreedomReady.current
+    LaunchedEffect(back == null, songs != null) {
+        if (back == null && songs != null) reportReady()
+    }
     val backdrop = rememberLayerBackdrop()
     Box(Modifier.fillMaxSize()) {
     LazyColumn(modifier = Modifier.fillMaxSize().layerBackdrop(backdrop),

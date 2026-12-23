@@ -1906,6 +1906,7 @@ fun NowPlayingScreen(
     val lyricFooter: @Composable () -> Unit = {
         FreedomLyricPreview(
             lines = if (syncedLyricsEnabled) lyricsTranslation.displayedLyrics else emptyList(),
+            loading = syncedLyricsEnabled && !lyricsUnavailable && lyrics.isNullOrEmpty(),
             track = song.videoId, playhead = lyricsPlayhead, playing = isPlaying && position.advancing,
             onExpand = openLyrics,
         )
