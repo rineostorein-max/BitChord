@@ -40,15 +40,20 @@ jobs:
           adb shell wm density 280
           adb shell input keyevent 82
           adb shell getprop ro.product.cpu.abilist
+          adb shell settings put global window_animation_scale 0
+          adb shell settings put global transition_animation_scale 0
+          adb shell settings put global animator_duration_scale 0
+          adb shell cmd connectivity airplane-mode enable
+          adb shell svc wifi disable
           adb install -g Freedom-Music-v1.0.7.apk
           adb shell monkey -p in.freedom.music.bitchord -c android.intent.category.LAUNCHER 1
-          sleep 15
+          sleep 22
           timeout 12 adb logcat -d -s AndroidRuntime:E | tail -35
           python3 -u - <<'PY'
           import subprocess as sp, time, re, xml.etree.ElementTree as et
-          def shell(*args):return sp.check_output(['adb','shell',*map(str,args)],timeout=12).decode()
+          def shell(*args):return sp.check_output(['adb','shell',*map(str,args)],timeout=45).decode()
           def dump():
-              time.sleep(2)
+              time.sleep(4)
               for _ in range(2):
                   try:
                       shell('uiautomator','dump','/sdcard/ui.xml')
