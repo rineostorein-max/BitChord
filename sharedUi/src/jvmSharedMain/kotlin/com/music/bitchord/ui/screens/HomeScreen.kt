@@ -194,6 +194,7 @@ fun HomeScreen(
      */
     homeLayout: HomeLayout = HomeLayout.Default,
     fridayHome: Boolean = false,
+    suggestions: List<ShelfItem> = emptyList(),
 ) {
     // YouTube's Listen again drawn as Speed dial, a grid at the head of Home
     // (see [SpeedDialShelf]); off leaves the shelf as the feed's other rows are.
@@ -289,16 +290,22 @@ fun HomeScreen(
             }
             when (state) {
                 is UiState.Loading -> {
-                    if (recentlyPlayedLoading && !chipFeed) {
+                        if (fridayHome) {
+                            item(key = "friday-loading") {
+                                Box(Modifier.fillMaxWidth().height(180.dp), contentAlignment = Alignment.Center) {
+                                    androidx.compose.material3.CircularProgressIndicator()
+                                }
+                            }
+                        } else if (recentlyPlayedLoading && !chipFeed) {
                         recentlyPlayedSkeleton()
                     }
-                    feedSkeleton()
+                        if (!fridayHome) feedSkeleton()
                 }
                 is UiState.Error -> item {
                     MessageState(state.message, actionLabel = stringResource(Res.string.retry), onAction = onRetry)
                 }
                 is UiState.Success -> {
-                    if (recentlyPlayedLoading && !chipFeed) {
+                        if (!fridayHome && recentlyPlayedLoading && !chipFeed) {
                         recentlyPlayedSkeleton()
                     }
                     if (chipFeed && state.data.isEmpty()) {
@@ -308,7 +315,7 @@ fun HomeScreen(
                     // rows step aside, and the listener's Home order is not
                     // imposed on shelves it was never arranged for.
                     if (fridayHome) {
-                        fridayFeed(fridayRows, fridayTracks, currentSong, isPlaying, onItemClick, onItemLongPress)
+                            fridayFeed(fridayRows, fridayTracks, currentSong, isPlaying, onItemClick, onItemLongPress, suggestions)
                     } else homeRows(
                         shelves = state.data,
                         layout = if (chipFeed) HomeLayout.Default else homeLayout,
@@ -327,7 +334,7 @@ fun HomeScreen(
                         // A chip's feed is YouTube's page, not the listener's Home.
                         speedDialGrid = speedDialOn && !chipFeed,
                     )
-                    if (loadingMore) feedMoreSkeleton()
+                        if (loadingMore && !fridayHome) feedMoreSkeleton()
                 }
             }
         }
@@ -1289,11 +1296,16 @@ private fun androidx.compose.foundation.lazy.LazyListScope.fridayFeed(
     playing: Boolean,
     open: (ShelfItem, String) -> Unit,
     hold: ((ShelfItem) -> Unit)?,
+    suggestions: List<ShelfItem>,
 ) {
     val matches = tracks.playingItemMatcher(current)
     if (tracks.isNotEmpty()) {
         item(key = "friday-feature") {
             FeaturePager(tracks.take(7), matches, playing, open, hold)
+        }
+        val suggested = suggestions.filter { candidate -> tracks.any { it.videoId == candidate.videoId } }
+        if (suggested.isNotEmpty()) item(key = "friday-suggestions") {
+            PickPages("Suggestions", suggested, matches, playing, open, hold)
         }
         val quick = tracks.drop(if (tracks.size > 10) 7 else 0).take(12)
         item(key = "friday-quick") { PickPages("Quick picks", quick, matches, playing, open, hold) }

@@ -920,6 +920,12 @@ private fun BitChordApp(
             homeState
         }
     }
+    var previousHome by remember(hideHomeVideos, hideRecents) { mutableStateOf<UiState<List<HomeShelf>>?>(null) }
+    LaunchedEffect(visibleHomeState) {
+        val loaded = visibleHomeState as? UiState.Success
+        if (loaded != null && loaded.data.isNotEmpty()) previousHome = loaded
+    }
+    val stableHome = if (visibleHomeState is UiState.Loading) previousHome ?: visibleHomeState else visibleHomeState
     val homeLoadingMore by viewModel.homeLoadingMore.collectAsStateWithLifecycle()
     val homeChips by viewModel.homeChips.collectAsStateWithLifecycle()
     val selectedHomeChip by viewModel.selectedHomeChip.collectAsStateWithLifecycle()
@@ -1105,7 +1111,7 @@ private fun BitChordApp(
     // Playlists imported without (or instead of) a YouTube Music account live
     // in the app's own store, and sit on the same shelf as the downloaded ones.
     val localPlaylists by com.music.bitchord.data.spotify.LocalPlaylistStore.playlists.collectAsStateWithLifecycle()
-    val localPlaylistItems = localPlaylists.map { playlist ->
+    val localPlaylistItems = localPlaylists.filterNot { it.id == com.music.bitchord.data.spotify.LocalPlaylistStore.LIKES }.map { playlist ->
         ShelfItem(
             title = playlist.title,
             subtitle = stringResource(R.string.local_playlist_subtitle, playlist.songs.size),
@@ -1317,9 +1323,18 @@ private fun BitChordApp(
     val libraryPull = rememberPullToRefreshState()
     val mixesPull = rememberPullToRefreshState()
     val refreshing by viewModel.refreshing.collectAsStateWithLifecycle()
+    val freedomOnline = rememberFreedomNetwork()
+    var lostNetwork by remember { mutableStateOf(!freedomOnline) }
+    LaunchedEffect(freedomOnline) {
+        if (!freedomOnline) lostNetwork = true
+        else if (lostNetwork) {
+            lostNetwork = false
+            if (homeState !is UiState.Success) viewModel.loadHome()
+        }
+    }
     val currentFeed = when {
         route != null || detail != null -> null
-        selectedTab == TAB_HOME -> MainViewModel.Feed.HOME
+        selectedTab == TAB_HOME && freedomOnline -> MainViewModel.Feed.HOME
         selectedTab == TAB_EXPLORE -> MainViewModel.Feed.EXPLORE
         selectedTab == TAB_LIBRARY -> MainViewModel.Feed.LIBRARY
         else -> null
@@ -2760,8 +2775,8 @@ private fun BitChordApp(
             shuffleEnabled = shuffleEnabled,
             autoplayEnabled = autoplayEnabled,
             signedIn = signedIn,
-            likeStatus = likeStatusOf(song),
-            onToggleLike = { toggleLikeOf(song) },
+            likeStatus = if (isFreedomLiked(song, localPlaylists, offlinePlaylists)) LikeStatus.LIKE else LikeStatus.INDIFFERENT,
+            onToggleLike = { toggleFreedomLike(song) },
             // The service owns both the queue and the Shuffle state. Keeping
             // the toggle on that side prevents the UI from changing the icon
             // before its asynchronous reorder command has actually landed.
@@ -3623,8 +3638,13 @@ private fun BitChordApp(
                                     },
                                 )
                             } else when ((destination as? AppDestination.Tab)?.index ?: selectedTab) {
-                                TAB_HOME -> HomeScreen(
-                                    state = if (selectedHomeChip != null) visibleHomeChipFeed else visibleHomeState,
+                    TAB_HOME -> if (!freedomOnline) {
+                        FreedomTracks("Offline songs", listPadding, null, { songs, index ->
+                            playFrom(songs, index, QueueSource("Offline songs", PlaybackSourceType.HOME))
+                        }, openSongMenu)
+                    } else HomeScreen(
+                        suggestions = if (selectedHomeChip == null) rememberFreedomSuggestions(stableHome, player.song?.videoId) else emptyList(),
+                                    state = if (selectedHomeChip != null) visibleHomeChipFeed else stableHome,
                                     listState = homeListState,
                                     currentSong = player.song,
                                     isPlaying = player.isPlaying,
@@ -3919,40 +3939,11 @@ private fun BitChordApp(
                                         )
                                     },
                                 )
-                                else -> LibraryScreen(
-                                    signedIn = signedIn,
-                                    state = libraryState,
-                                    listState = libraryListState,
-                                    onShelfItemClick = onLibraryItemClick,
-                                    // Every shelf here has a menu behind it now — the account's
-                                    // own playlists get rename and delete on top of what a saved
-                                    // album or a Liked Music card gets. Holding an artist still
-                                    // does nothing; see [onBrowseLongPress].
-                                    onShelfItemLongPress = onBrowseLongPress,
-                                    onNewPlaylist = { creatingPlaylist = true },
-                                    onImportSpotifyPlaylist = { showSpotifyImportDialog = true },
-                                    onShowAll = { shelf -> navigator.push(AppRoute.LibraryShowAll(shelf)) },
-                                    replay = {
-                                        LibraryReplayEntry(
-                                            cards = replayCards,
-                                            loading = replay.loading,
-                                            holder = account?.name.orEmpty(),
-                                            memberSince = replay.memberSince,
-                                            onOpenReplay = { page ->
-                                                replayLandingPage = page
-                                                navigator.push(AppRoute.Replay)
-                                            },
-                                        )
-                                    },
-                                    onSignIn = { Unit },
-                                    onRetry = viewModel::loadLibrary,
-                                    refreshing = MainViewModel.Feed.LIBRARY in refreshing,
-                                    onRefresh = { viewModel.refresh(MainViewModel.Feed.LIBRARY) },
-                                    pullState = libraryPull,
-                                    contentPadding = listPadding,
-                                    links = libraryLinks(),
-                                    deviceItems = libraryDeviceItems(downloadedReleases) + localPlaylistItems,
-                                )
+                    else -> FreedomLibrary(
+                        libraryListState, listPadding, onLibraryItemClick,
+                        play = { songs, index -> playFrom(songs, index, QueueSource("Library", PlaybackSourceType.BROWSE)) },
+                        menu = openSongMenu,
+                    )
                             }
                         }
                         // A pushed page keeps its saved state — a scroll position,
@@ -4040,7 +4031,7 @@ private fun BitChordApp(
                     }
 
         if (homeHeadingVisible) FreedomHomeBar()
-        FrostedTopBar(
+            if (!(route == null && detail == null && selectedTab == TAB_LIBRARY && selectedMoodGenre == null)) FrostedTopBar(
                         title = when (route) {
                             AppRoute.Spotify -> stringResource(R.string.spotify)
                             AppRoute.Downloads -> stringResource(R.string.downloads)
@@ -4089,7 +4080,7 @@ private fun BitChordApp(
                                 detail != null && detailActiveShelf != null -> true
                                 detail != null -> detailScrolled
                                 selectedMoodGenre != null -> true
-                                else -> scrolled || selectedTab == TAB_SEARCH
+                    else -> !homeHeadingVisible && (scrolled || selectedTab == TAB_SEARCH)
                             }
                         },
                         refreshing = currentFeed != null && currentFeed in refreshing,
@@ -4207,23 +4198,6 @@ private fun BitChordApp(
                             // None on Settings or the pages opened from it: those are
                             // about the account, and the photo would only reopen them.
                             if (!(route != null && AppRoute.Settings in navigator)) {
-                                // Left of the account photo, and only on Library itself:
-                                // a history is a record of what was played, which reads
-                                // as that tab's business rather than every tab's.
-                                if (route == null && detail == null && selectedTab == TAB_LIBRARY) {
-                                    IconButton(
-                                        onClick = {
-                                            navigator.push(AppRoute.History)
-                                            viewModel.loadHistory()
-                                        },
-                                    ) {
-                                        Icon(
-                                            Icons.Rounded.History,
-                                            contentDescription = stringResource(R.string.listening_history),
-                                            tint = MaterialTheme.colorScheme.onSurface,
-                                        )
-                                    }
-                                }
                                 // Left of the account photo, and only on a Library
                                 // "Show all" grid — the same control the Downloads
                                 // folder offers (see `LocalSearchField`), adapted to
@@ -4734,7 +4708,6 @@ private fun BitChordApp(
                                     pitch = value
                                 }
                             },
-                            openPins = { id -> openPage(id, "Speed Dial", "", BrowseType.PLAYLIST) },
                             sleep = sleep, share = share, details = details)
                     }
                 } else null,

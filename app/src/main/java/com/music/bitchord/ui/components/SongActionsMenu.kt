@@ -1,5 +1,8 @@
 package com.music.bitchord.ui.components
 
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.FavoriteBorder
+
 import com.music.bitchord.ui.icons.BrokenHeart
 import com.music.bitchord.ui.icons.SfIcons
 import com.music.bitchord.ui.components.trackArtSize
@@ -219,12 +222,22 @@ fun SongActionsMenu(
         val shareAction = onShare?.takeIf { !isOffline && playerTools == null }
         if (playerTools != null) {
             playerTools({ pickingSleepTimer = true }, { showingSongInfo = true })
+            var chooseList by remember(song.videoId) { mutableStateOf(false) }
+            val saved = com.music.bitchord.data.spotify.LocalPlaylistStore.playlists.collectAsStateWithLifecycle().value
+            val device = com.music.bitchord.data.OfflinePlaylists.playlists.collectAsStateWithLifecycle().value
+            val favourite = com.music.bitchord.isFreedomLiked(song, saved, device)
+            ActionRow(if (favourite) androidx.compose.material.icons.Icons.Rounded.Favorite else androidx.compose.material.icons.Icons.Rounded.FavoriteBorder,
+                "Liked Songs", tint = if (favourite) Color(0xFFFF5779) else null) {
+                com.music.bitchord.toggleFreedomLike(song)
+            }
+            if (chooseList) com.music.bitchord.FreedomPlaylistPicker(song) { chooseList = false }
+            ActionRow(SfIcons.AddToPlaylist, "Add to Playlist") { chooseList = true }
             startsGroup()
         }
 
         // Leads with the actions it is opened for most, as tiles: the rating
         // — kept up after a tap, so the new state shows in place — and Share.
-        if (canRate || shareAction != null) {
+        if (playerTools == null && (canRate || shareAction != null)) {
             if (startsGroup()) IosMenuSeparator()
             IosMenuQuickActions {
                 if (canRate) {
@@ -317,7 +330,7 @@ fun SongActionsMenu(
         // playlist's answer there, not YouTube's, and neither needs an account.
         // Remove stands without an account too: a playlist imported onto
         // this device is the user's to edit while signed out.
-        if (canRate || onRemoveFromPlaylist != null) {
+        if (playerTools == null && (canRate || onRemoveFromPlaylist != null)) {
             if (startsGroup()) IosMenuSeparator()
             if (canRate) {
                 ActionRow(
@@ -341,7 +354,7 @@ fun SongActionsMenu(
         // ride in this group rather than one of their own because for a
         // device file they can all be absent, and a group may not be empty.
         if (startsGroup()) IosMenuSeparator()
-        ActionRow(
+        if (playerTools == null) ActionRow(
             icon = SfIcons.Radio,
             label = stringResource(R.string.start_radio),
             accent = palette.accent,
@@ -354,7 +367,7 @@ fun SongActionsMenu(
                 accent = palette.accent,
                 onClick = onPlayNext,
             )
-            ActionRow(
+            if (playerTools == null) ActionRow(
                 icon = SfIcons.PlayLast,
                 label = stringResource(R.string.add_to_queue),
                 accent = palette.accent,
@@ -362,7 +375,7 @@ fun SongActionsMenu(
             )
         }
         DownloadRow(song, palette, isOffline, onDownload)
-        onRemoveFromCache?.let {
+        if (playerTools == null) onRemoveFromCache?.let {
             ActionRow(
                 icon = SfIcons.Trash,
                 label = stringResource(R.string.remove_from_cache),
@@ -370,7 +383,7 @@ fun SongActionsMenu(
                 onClick = it,
             )
         }
-        WebDavUploadRow(song, palette, song.localUri != null, onUploadToWebDav)
+        if (playerTools == null) WebDavUploadRow(song, palette, song.localUri != null, onUploadToWebDav)
 
         if (startsGroup()) IosMenuSeparator()
         // Names where each one leads under it, as a menu's "Go to" does.
@@ -404,7 +417,7 @@ fun SongActionsMenu(
 
         // The player's own: about the track playing right now rather than
         // about the song as a thing in a library.
-        if (showSleepTimer || onLyricsOffset != null || onAutomixOverview != null || onCopyLog != null) {
+        if (playerTools == null && (showSleepTimer || onLyricsOffset != null || onAutomixOverview != null || onCopyLog != null)) {
             if (startsGroup()) IosMenuSeparator()
             if (showSleepTimer && playerTools == null) {
                 ActionRow(

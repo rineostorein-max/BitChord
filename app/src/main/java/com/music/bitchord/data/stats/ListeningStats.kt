@@ -326,6 +326,17 @@ object ListeningStats {
      * files, and the one being written to is flushed first so that the page
      * agrees with what has just been playing.
      */
+    // Read existing local timestamps without recording new plays or requesting account history.
+    suspend fun recentLibraryTracks(): List<Song> = withContext(Dispatchers.IO) {
+        if (!ready) return@withContext emptyList<Song>()
+        flushAndAwait()
+        months().asReversed().asSequence().flatMap { month ->
+            read(month.toString())?.tracks.orEmpty().sortedByDescending { it.last }.asSequence()
+        }.filter { it.last > 0L }.distinctBy { it.id }.take(150).map {
+            Song(it.id, it.title, it.artist, it.art, artistId = it.artistId, albumId = it.albumId, albumName = it.album)
+        }.toList()
+    }
+
     suspend fun summary(period: ReplayPeriod): ReplaySummary = withContext(Dispatchers.IO) {
         flushAndAwait()
         val today = LocalDate.now()

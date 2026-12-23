@@ -53,6 +53,7 @@ object LocalPlaylistStore {
                         artistId = sObj.optString("artistId", null).takeIf { !it.isNullOrBlank() && it != "null" },
                         albumId = sObj.optString("albumId", null).takeIf { !it.isNullOrBlank() && it != "null" },
                         albumName = sObj.optString("albumName", null).takeIf { !it.isNullOrBlank() && it != "null" },
+                        localUri = sObj.optString("localUri", "").takeIf { it.isNotBlank() && it != "null" },
                         isVideo = sObj.optBoolean("isVideo", false),
                     )
                     songs.add(song)
@@ -61,6 +62,17 @@ object LocalPlaylistStore {
             }
             _playlists.value = list
         }
+    }
+
+    const val LIKES = "freedom_liked_songs"
+    fun toggleFavourite(song: Song) {
+        val old = _playlists.value.firstOrNull { it.id == LIKES }
+        val tracks = old?.songs.orEmpty()
+        val next = if (tracks.any { it.videoId == song.videoId }) tracks.filterNot { it.videoId == song.videoId }
+            else listOf(song) + tracks
+        val updated = _playlists.value.filterNot { it.id == LIKES } + LocalPlaylist(LIKES, "Liked songs", next)
+        _playlists.value = updated
+        persist(updated)
     }
 
     fun savePlaylist(title: String, songs: List<Song>): LocalPlaylist {
@@ -142,6 +154,7 @@ object LocalPlaylistStore {
                     sObj.put("artistId", song.artistId)
                     sObj.put("albumId", song.albumId)
                     sObj.put("albumName", song.albumName)
+                    sObj.put("localUri", song.localUri)
                     sObj.put("isVideo", song.isVideo)
                     songsArray.put(sObj)
                 }

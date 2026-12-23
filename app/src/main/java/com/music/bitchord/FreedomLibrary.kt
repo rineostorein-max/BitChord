@@ -1,0 +1,345 @@
+package com.music.bitchord
+
+import android.content.Context
+import android.content.Intent
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.widget.Toast
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import coil3.compose.AsyncImage
+import com.music.bitchord.data.OfflinePlaylist
+import com.music.bitchord.data.OfflinePlaylists
+import com.music.bitchord.data.model.*
+import com.music.bitchord.data.spotify.LocalPlaylist
+import com.music.bitchord.data.spotify.LocalPlaylistStore
+import com.music.bitchord.data.stats.ListeningStats
+import com.music.bitchord.data.stats.ReplayPeriod
+import com.music.bitchord.download.Downloads
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+private val ice = Color(0xFFAEC9FF)
+
+@Composable
+internal fun rememberFreedomNetwork(): Boolean {
+    val context = LocalContext.current.applicationContext
+    val cm = remember(context) { context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager }
+    fun online(): Boolean = cm.getNetworkCapabilities(cm.activeNetwork)?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
+    var connected by remember(cm) { mutableStateOf(online()) }
+    DisposableEffect(cm) {
+        val observer = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) { connected = online() }
+            override fun onLost(network: Network) { connected = online() }
+            override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
+                if (network == cm.activeNetwork) connected = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+            }
+        }
+        cm.registerDefaultNetworkCallback(observer)
+        connected = online()
+        onDispose { cm.unregisterNetworkCallback(observer) }
+    }
+    return connected
+}
+
+// The local listening window follows YumaPlayer's HomeLocalRecommendationsUseCase.
+// Rank only songs in the user's existing home feed. No additional network requests.
+@Composable
+internal fun rememberFreedomSuggestions(feed: UiState<List<HomeShelf>>, current: String?): List<ShelfItem> {
+    val shelves = (feed as? UiState.Success)?.data.orEmpty()
+    val profile by produceState<com.music.bitchord.data.stats.ReplaySummary?>(null, current, shelves.firstOrNull()?.title) {
+        value = runCatching {
+            ListeningStats.summary(ReplayPeriod.THIS_WEEK).takeIf { it.songs.isNotEmpty() }
+                ?: ListeningStats.summary(ReplayPeriod.THIS_MONTH)
+        }.getOrNull()
+    }
+    val taste = profile ?: return emptyList()
+    val result by produceState<List<ShelfItem>>(emptyList(), shelves, taste, current) {
+        value = withContext(Dispatchers.Default) {
+            val played = taste.songs.associate { it.song.videoId to (it.plays * 2.0 + it.ms / 60000.0) }
+            val performers = taste.artists.take(15).map { it.title.lowercase() }.filter { it.length > 1 }
+            val genres = taste.genres.take(6).map { it.title.lowercase() }.filter { it.isNotBlank() }
+            val categories = listOf("malayalam","tamil","hindi","telugu","kannada","punjabi","k-pop","rap","hip hop","classical","rock","pop","lofi","devotional","romantic","folk","jazz","dance","acoustic","indie")
+            val affinity = categories.associateWith { tag ->
+                taste.songs.filter { (it.song.title + " " + it.song.albumName.orEmpty()).contains(tag,true) }
+                    .sumOf { played[it.song.videoId] ?: 0.0 }
+            }
+            shelves.flatMap { shelf ->
+                val caption = (shelf.title + " " + shelf.subtitle).lowercase()
+                val overlap = shelf.items.sumOf { it.videoId?.let { id -> played[id] } ?: 0.0 }
+                shelf.items.mapNotNull { item ->
+                    val id = item.videoId ?: return@mapNotNull null
+                    if (id.isBlank() || id == current) return@mapNotNull null
+                    val label = caption + " " + item.title.lowercase() + " " + item.subtitle.lowercase()
+                    val genre = genres.indexOfFirst { label.contains(it) }
+                    val artist = performers.indexOfFirst { item.subtitle.contains(it, true) }
+                    val score = overlap.coerceAtMost(30.0) + (if (genre >= 0) 42 - genre * 4 else 0) +
+                        (if (artist >= 0) 22 - artist else 0) +
+                        affinity.filterKeys { label.contains(it) }.values.sum().coerceAtMost(30.0)
+                    if (score <= 0) null else item to (score * if (id in played) 0.35 else 1.0)
+                }
+            }.sortedByDescending { it.second }.distinctBy { it.first.videoId }.take(12).map { it.first }
+        }
+    }
+    return result
+}
+
+internal fun isFreedomLiked(song: Song, lists: List<LocalPlaylist>, offline: List<OfflinePlaylist>): Boolean =
+    lists.firstOrNull { it.id == LocalPlaylistStore.LIKES }?.songs?.any { it.videoId == song.videoId } == true ||
+        offline.firstOrNull { it.isLiked }?.songs?.any { it.videoId == song.videoId || (it.localUri != null && it.localUri == song.localUri) } == true
+
+internal fun toggleFreedomLike(song: Song) {
+    val file = OfflinePlaylists.playlists.value.firstOrNull { it.isLiked }?.songs?.firstOrNull {
+        it.videoId == song.videoId || (it.localUri != null && it.localUri == song.localUri)
+    }
+    val saved = LocalPlaylistStore.playlists.value.any { p -> p.id == LocalPlaylistStore.LIKES && p.songs.any { it.videoId == song.videoId } }
+    if (file != null) OfflinePlaylists.toggleLike(file)
+    if (saved || (file == null && song.localUri == null)) LocalPlaylistStore.toggleFavourite(song)
+    else if (file == null) OfflinePlaylists.toggleLike(song)
+}
+
+private data class LibraryRow(val id: String, val title: String, val first: String?, val size: Int)
+@Composable
+private fun userLists(includeFiles: Boolean = true): List<LibraryRow> {
+    val local by LocalPlaylistStore.playlists.collectAsState()
+    val offline by OfflinePlaylists.playlists.collectAsState()
+    return local.filterNot { it.id == LocalPlaylistStore.LIKES }.map {
+        LibraryRow(it.browseId, it.title, it.songs.firstOrNull()?.thumbnailUrl, it.songs.size)
+    } + offline.filter { includeFiles && !it.isLiked }.map {
+        LibraryRow(it.browseId, it.title, it.songs.firstOrNull()?.thumbnailUrl, it.songs.size)
+    }
+}
+
+@Composable
+internal fun FreedomPlaylistPicker(song: Song, close: () -> Unit) {
+    val lists = userLists(song.localUri != null)
+    var create by remember { mutableStateOf(false) }
+    val ctx = LocalContext.current
+    fun added(name: String) {
+        Toast.makeText(ctx, "Saved to " + name, Toast.LENGTH_SHORT).show()
+        close()
+    }
+    if (create) {
+        PlaylistEditor(null, null, { create = false }) { name, _ ->
+            LocalPlaylistStore.savePlaylist(name, listOf(song))
+            added(name)
+        }
+    } else AlertDialog(onDismissRequest = close, title = { Text("Add to Playlist") },
+        text = {
+            LazyColumn(Modifier.heightIn(max = 400.dp)) {
+                item { TextButton(onClick = { create = true }) { Text("+  Create playlist") } }
+                items(lists, key = { it.id }) { list ->
+                    Text(list.title, modifier = Modifier.fillMaxWidth().clickable {
+                        if (OfflinePlaylists.isOfflinePlaylist(list.id))
+                            OfflinePlaylists.add(listOf(list.id.removePrefix(OfflinePlaylists.PREFIX)), listOf(song))
+                        else LocalPlaylistStore.addSong(list.id, song)
+                        added(list.title)
+                    }.padding(14.dp))
+                }
+            }
+        }, confirmButton = { TextButton(onClick = close) { Text("Cancel") } })
+}
+
+@Composable
+private fun PlaylistEditor(row: LibraryRow?, initial: String?, cancel: () -> Unit, save: (String, String?) -> Unit) {
+    val ctx = LocalContext.current
+    var name by rememberSaveable { mutableStateOf(row?.title.orEmpty()) }
+    var image by rememberSaveable { mutableStateOf(initial) }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) runCatching {
+            ctx.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            image = uri.toString()
+        }.onFailure { Toast.makeText(ctx, "Choose a local image", Toast.LENGTH_SHORT).show() }
+    }
+    AlertDialog(onDismissRequest = cancel, title = { Text(if (row == null) "Create playlist" else "Edit Playlist") },
+        text = {
+            Column {
+                OutlinedTextField(value = name, onValueChange = { name = it }, singleLine = true,
+                    label = { Text("Playlist name") })
+                if (row != null) {
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 16.dp)) {
+                        LibraryArt(image ?: row.first)
+                        TextButton(onClick = { picker.launch(arrayOf("image/*")) }) { Text("Change thumbnail") }
+                    }
+                    if (image != null) TextButton(onClick = { image = null }) { Text("Use first song") }
+                }
+            }
+        }, confirmButton = { TextButton(enabled = name.isNotBlank(), onClick = { save(name.trim(), image) }) { Text("Save") } },
+        dismissButton = { TextButton(onClick = cancel) { Text("Cancel") } })
+}
+
+private fun Modifier.libraryGlass(radius: Int, bright: Boolean = false): Modifier {
+    val shape = RoundedCornerShape(radius.dp)
+    return clip(shape).background(Brush.linearGradient(listOf(
+        Color.White.copy(alpha = if (bright) 0.20f else 0.10f),
+        Color(0xFFB4CDFF).copy(alpha = if (bright) 0.09f else 0.04f),
+        Color.White.copy(alpha = 0.025f))))
+        .border(1.dp, Brush.linearGradient(listOf(Color.White.copy(alpha = if (bright) 0.46f else 0.18f),
+            Color.White.copy(alpha = 0.06f), Color.White.copy(alpha = 0.22f))), shape)
+}
+
+@Composable
+private fun LibraryArt(url: String?) {
+    Box(Modifier.size(54.dp).clip(RoundedCornerShape(17.dp)).background(Color(0xFF353F54)), contentAlignment = Alignment.Center) {
+        Icon(Icons.Rounded.QueueMusic, null, tint = ice, modifier = Modifier.size(30.dp))
+        if (!url.isNullOrEmpty()) AsyncImage(url, null, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+    }
+}
+
+@Composable
+private fun RowScope.LibraryButton(icon: ImageVector, title: String, action: () -> Unit) {
+    Row(Modifier.weight(1f).heightIn(min = 56.dp).libraryGlass(32,true).clickable(onClick = action)
+        .padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center) {
+        Icon(icon, null, tint = Color(0xFFEBF0FA), modifier = Modifier.size(20.dp))
+        Spacer(Modifier.width(7.dp))
+        Text(title, color = Color.White, fontWeight = FontWeight.Medium, fontSize = 14.sp, lineHeight = 17.sp, maxLines = 2)
+    }
+}
+
+@Composable
+internal fun FreedomLibrary(state: LazyListState, padding: PaddingValues, open: (ShelfItem) -> Unit,
+    play: (List<Song>, Int) -> Unit, menu: (Song) -> Unit) {
+    val ctx = LocalContext.current
+    val art = remember { ctx.getSharedPreferences("freedom_covers", 0) }
+    var revision by remember { mutableIntStateOf(0) }
+    val lists = userLists()
+    var section by rememberSaveable { mutableStateOf("") }
+    var editor by rememberSaveable { mutableStateOf<String?>(null) }
+    var remove by remember { mutableStateOf<LibraryRow?>(null) }
+    val close = { section = "" }
+    if (section.isNotEmpty()) {
+        BackHandler(onBack = close)
+        FreedomTracks(section, padding, close, play, menu)
+        return
+    }
+    LazyColumn(state = state, modifier = Modifier.fillMaxSize().background(Brush.verticalGradient(
+        listOf(Color(0xFF131722), Color(0xFF050608), Color.Black))),
+        contentPadding = PaddingValues(top = padding.calculateTopPadding(), bottom = padding.calculateBottomPadding())) {
+        item {
+            Row(Modifier.fillMaxWidth().padding(bottom = 18.dp).libraryGlass(0,true).padding(vertical = 14.dp),
+                horizontalArrangement = Arrangement.Center) {
+                Text("Library", color = ice, fontSize = 31.sp, fontWeight = FontWeight.Black)
+            }
+            Column(Modifier.padding(horizontal = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    LibraryButton(Icons.Rounded.DownloadForOffline, "Offline songs") { section = "Offline songs" }
+                    LibraryButton(Icons.Rounded.Favorite, "Liked songs") { section = "Liked songs" }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    LibraryButton(Icons.Rounded.History, "Recently played") { section = "Recently played" }
+                    LibraryButton(Icons.Rounded.PlaylistAdd, "Create playlist") { editor = "" }
+                }
+                Row(Modifier.padding(top = 22.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Rounded.LibraryMusic, null, tint = ice)
+                    Text("Library", modifier = Modifier.padding(start = 10.dp), fontSize = 20.sp, color = Color.White, fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+        items(lists, key = { it.id }) { row ->
+            var expanded by remember { mutableStateOf(false) }
+            val thumb = remember(row, revision) { art.getString(row.id, null) ?: row.first }
+            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).libraryGlass(18)
+                .clickable { open(ShelfItem(row.title, row.size.toString(), thumb, null, row.id)) }
+                .padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                LibraryArt(thumb)
+                Text(row.title, color = Color.White, modifier = Modifier.weight(1f).padding(horizontal = 12.dp),
+                    fontWeight = FontWeight.SemiBold, fontSize = 16.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Box {
+                    IconButton(onClick = { expanded = true }) { Icon(Icons.Rounded.MoreVert, "Playlist menu", tint = Color.White) }
+                    DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                        DropdownMenuItem(text = { Text("Edit Playlist") }, onClick = { expanded = false; editor = row.id })
+                        DropdownMenuItem(text = { Text("Delete Playlist", color = Color(0xFFFF687B)) }, onClick = { expanded = false; remove = row })
+                    }
+                }
+            }
+        }
+    }
+    editor?.let { id ->
+        val row = lists.find { it.id == id }
+        PlaylistEditor(row, art.getString(id, null), { editor = null }) { name, image ->
+            if (id.isEmpty()) LocalPlaylistStore.savePlaylist(name, emptyList())
+            else {
+                if (OfflinePlaylists.isOfflinePlaylist(id)) OfflinePlaylists.rename(id, name)
+                else LocalPlaylistStore.renamePlaylist(id, name)
+                art.edit().putString(id, image).apply()
+                revision++
+            }
+            editor = null
+        }
+    }
+    remove?.let { row ->
+        AlertDialog(onDismissRequest = { remove = null }, title = { Text("Delete Playlist") },
+            text = { Text("Delete “" + row.title + "”?") },
+            confirmButton = { TextButton(onClick = {
+                if (OfflinePlaylists.isOfflinePlaylist(row.id)) OfflinePlaylists.delete(row.id)
+                else LocalPlaylistStore.deletePlaylist(row.id)
+                art.edit().remove(row.id).apply()
+                remove = null
+            }) { Text("Delete") } }, dismissButton = { TextButton(onClick = { remove = null }) { Text("Cancel") } })
+    }
+}
+
+@Composable
+internal fun FreedomTracks(section: String, padding: PaddingValues, back: (() -> Unit)?,
+    play: (List<Song>, Int) -> Unit, menu: (Song) -> Unit) {
+    val context = LocalContext.current.applicationContext
+    val saved by Downloads.saved.collectAsState()
+    val lists by LocalPlaylistStore.playlists.collectAsState()
+    val device by OfflinePlaylists.playlists.collectAsState()
+    val songs by produceState<List<Song>?>(null, section, saved, lists, device) {
+        val downloads = runCatching { Downloads.getDownloadedSongs(context) }.getOrDefault(emptyList())
+        val lookup = downloads.associateBy { it.videoId }
+        value = when (section) {
+            "Offline songs" -> downloads
+            "Recently played" -> ListeningStats.recentLibraryTracks().map { lookup[it.videoId] ?: it }
+            else -> (lists.find { it.id == LocalPlaylistStore.LIKES }?.songs.orEmpty() +
+                device.find { it.isLiked }?.songs.orEmpty()).distinctBy { it.videoId }.map { lookup[it.videoId] ?: it }
+        }
+    }
+    val tracks = songs.orEmpty()
+    LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = padding) {
+        item {
+            Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (back != null) IconButton(onClick = back) { Icon(Icons.Rounded.ArrowBack, "Back", tint = ice) }
+                Text(section, fontWeight = FontWeight.Bold, fontSize = 24.sp, color = ice)
+            }
+            if (songs == null) CircularProgressIndicator(Modifier.padding(20.dp))
+            else if (tracks.isEmpty()) Text("No songs yet", color = Color.LightGray, modifier = Modifier.padding(20.dp))
+        }
+        itemsIndexed(tracks) { i, song ->
+            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 3.dp).libraryGlass(16)
+                .clickable { play(tracks, i) }.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                LibraryArt(song.thumbnailUrl)
+                Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                    Text(song.title, color = Color.White, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(song.artist, color = Color.LightGray, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                IconButton(onClick = { menu(song) }) { Icon(Icons.Rounded.MoreVert, "Song menu", tint = Color.White) }
+            }
+        }
+    }
+}

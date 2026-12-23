@@ -84,25 +84,10 @@ internal fun YumaPlayerSheet(song: Song?, haze: HazeState, dismiss: () -> Unit, 
 }
 
 @Composable
-private fun VisualSwitch(name: String, on: Boolean, change: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 2.dp).clip(RoundedCornerShape(16.dp))
-        .background(Color.White.copy(alpha = 0.07f)).clickable { change(!on) }
-        .padding(horizontal = 14.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(name, modifier = Modifier.weight(1f), color = Color.White, fontSize = 15.sp)
-        Switch(checked = on, onCheckedChange = change)
-    }
-}
-
-@Composable
 internal fun YumaPlayerOptions(song: Song, pitch: Float, setPitch: (Float) -> Unit,
-    openPins: (String) -> Unit, sleep: () -> Unit, share: () -> Unit, details: () -> Unit) {
+    sleep: () -> Unit, share: () -> Unit, details: () -> Unit) {
     var page by remember(song.videoId) { mutableStateOf("") }
     val speed by AppSettings.playbackSpeed.collectAsState()
-    val prefs = LocalContext.current.getSharedPreferences("player_dial", 0)
-    val dialId = prefs.getString("id", null)
-    val lists by LocalPlaylistStore.playlists.collectAsState()
-    val dial = lists.firstOrNull { it.id == dialId }
-    val pinned = dial?.songs?.any { it.videoId == song.videoId } == true
     Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         for ((label, icon, action) in listOf(
             Triple("Share", SfIcons.Share, share),
@@ -116,20 +101,9 @@ internal fun YumaPlayerOptions(song: Song, pitch: Float, setPitch: (Float) -> Un
             }
         }
     }
-    ActionRow(SfIcons.Sliders, "Interface & Visuals", description = "Blur, glow and background style") { page = "Interface & Visuals" }
     ActionRow(SfIcons.GraphicEq, "Equalizer", description = "Audio effects and presets") { page = "Equalizer" }
     ActionRow(SfIcons.MusicNote, "Playback Speed", value = "%.2f×".format(speed), description = "Tempo and pitch") { page = "Playback Speed" }
     ActionRow(SfIcons.Info, "Track Details", description = "Codec, bitrate and file info", onClick = details)
-    ActionRow(if (pinned) SfIcons.Check else SfIcons.Star, if (pinned) "Unpin Track" else "Pin Track",
-        description = if (pinned) "Remove from Speed Dial" else "Pin to Speed Dial") {
-        if (dial == null) {
-            val created = LocalPlaylistStore.savePlaylist("Speed Dial", listOf(song))
-            prefs.edit().putString("id", created.id).apply()
-        } else if (pinned) LocalPlaylistStore.removeSong(dial.browseId, song)
-        else LocalPlaylistStore.addSong(dial.browseId, song)
-    }
-    if (dial != null && dial.songs.isNotEmpty()) ActionRow(SfIcons.PlayLast, "Speed Dial",
-        value = dial.songs.size.toString()) { openPins(dial.browseId) }
     if (page.isNotEmpty()) {
         val back = { page = if (page == "Presets") "Equalizer" else "" }
         androidx.compose.ui.window.Dialog(onDismissRequest = back,
@@ -145,22 +119,6 @@ internal fun YumaPlayerOptions(song: Song, pitch: Float, setPitch: (Float) -> Un
                     when (page) {
                         "Equalizer" -> EqualizerScreen(contentPadding = PaddingValues(0.dp), onOpenPresets = { page = "Presets" })
                         "Presets" -> EqualizerPresetPage(onChosen = back, contentPadding = PaddingValues(0.dp))
-                        "Interface & Visuals" -> Column(Modifier.verticalScroll(rememberScrollState())) {
-                            VisualSwitch("Liquid Glass", AppSettings.liquidGlass.collectAsState().value) { AppSettings.setLiquidGlass(it) }
-                            VisualSwitch("Blur Background", AppSettings.playerTheme.collectAsState().value == PlayerTheme.SIMPLE) {
-                                AppSettings.setPlayerTheme(if (it) PlayerTheme.SIMPLE else PlayerTheme.DEFAULT)
-                            }
-                            VisualSwitch("Live Background", AppSettings.animatedCanvas.collectAsState().value) { AppSettings.setAnimatedCanvas(it) }
-                            VisualSwitch("Immersive Mode", AppSettings.playerImmersive.collectAsState().value) { AppSettings.changeImmersive(it) }
-                            VisualSwitch("Codec Info", AppSettings.playerCodec.collectAsState().value) { AppSettings.changeCodec(it) }
-                            VisualSwitch("Ambient Glow", AppSettings.playerGlow.collectAsState().value) { AppSettings.changeGlow(it) }
-                            VisualSwitch("Inline Lyrics", !AppSettings.hideLyricsPreview.collectAsState().value && AppSettings.syncedLyrics.collectAsState().value) {
-                                if (it) AppSettings.setSyncedLyrics(true)
-                                AppSettings.setHideLyricsPreview(!it)
-                            }
-                            VisualSwitch("Lyrics Blur", AppSettings.lyricsBlur.collectAsState().value) { AppSettings.setLyricsBlur(it) }
-                            VisualSwitch("Volume Bar", !AppSettings.hideVolumeBar.collectAsState().value) { AppSettings.setHideVolumeBar(!it) }
-                        }
                         "Playback Speed" -> Column(Modifier.verticalScroll(rememberScrollState()).padding(10.dp)) {
                             Text("Tempo   %.2f×".format(speed))
                             Slider(value = speed.coerceIn(0.5f, 2f), onValueChange = { AppSettings.setPlaybackSpeed(it) },
