@@ -17,6 +17,6 @@ jobs:
           path: yuma
           persist-credentials: false
       - run: |
-          for folder in . yuma; do
-            (cd "$folder"; git rev-parse HEAD; git ls-files app/src/main sharedUi/src | grep -E '/(player/.*|[^/]*(Lyrics|NowPlaying|QueueSheet|PlayerScreen)[^/]*)\.kt$' | sed -E 's@^.*/(ui/|bitchord/|yuma/)@@' | sort)
-          done
+          git grep -nE 'NowPlayingScreen\(|PlayerSettingsSource|fun .*SongMenu\(|fun .*PlayerMenu\(|fun .*Equalizer|fun .*PlaybackSpeed|fun .*SleepTimer|fun .*PinSong|fun .*SongDetails|fun .*AudioEffects|class LyricLine' -- 'app/src/**/*.kt' 'sharedUi/src/**/*.kt'
+          git ls-files | grep -Ei '(SongMenu|PlayerMenu|Equalizer|SleepTimer|SpeedSheet|PlaybackSpeed|LyricsParser|lyricsrepository|NowPlaying|AppShell|SettingsStore).*kt$'
+          cd yuma && git ls-files | grep -E 'FullPlayerOptionsMenu|CustomizationMenuContent|LyricsDisplayView|PlayerLayout.kt|PlayerQueueLayer|PlayerCoverCard|PlayerBlurBackdrop|PlayerMenuContent|SettingsMenuContent|PlayerLyricsLayer|PlayerMetadata'
