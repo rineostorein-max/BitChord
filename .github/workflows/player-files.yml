@@ -67,14 +67,25 @@ jobs:
               return dump()
           def names(nodes):return [n.get('text') or n.get('content-desc') for n in nodes]
           nodes=dump()
-          if 'Quick picks' in names(nodes):
-              title=names(nodes)[names(nodes).index('Quick picks')+1]
-              nodes=tap(nodes,title,310,1280)
-              time.sleep(4)
-              nodes=dump()
-              if 'Now Playing' not in names(nodes):
-                  print('PLAYER',[(n.get('text') or n.get('content-desc'),n.get('bounds')) for n in nodes[-25:]])
-                  nodes=tap(nodes,title,280,1930)
+          shell('cmd','connectivity','airplane-mode','enable')
+          shell('svc','wifi','disable')
+          time.sleep(5)
+          dump()
+          shell('cmd','connectivity','airplane-mode','disable')
+          shell('svc','wifi','enable')
+          time.sleep(7)
+          dump()
+          import wave
+          with wave.open('/tmp/PlayerCheck.wav','wb') as w:
+              w.setparams((1,2,16000,0,'NONE',''))
+              w.writeframes(bytes(16000*2*150))
+          sp.check_call(['adb','push','/tmp/PlayerCheck.wav','/sdcard/Music/PlayerCheck.wav'])
+          print(shell('am','broadcast','-a','android.intent.action.MEDIA_SCANNER_SCAN_FILE','-d','file:///sdcard/Music/PlayerCheck.wav'))
+          time.sleep(3)
+          print(shell('am','start','-a','android.intent.action.VIEW','-d','file:///sdcard/Music/PlayerCheck.wav','-t','audio/wav','-p','in.freedom.music.bitchord'))
+          time.sleep(6)
+          nodes=dump()
+          if True:
               if 'Now Playing' in names(nodes):
                   print('FOOTER',[(n.get('text') or n.get('content-desc'),n.get('bounds')) for n in nodes[-12:]])
                   nodes=tap(nodes,'More',980,143)
@@ -93,13 +104,5 @@ jobs:
                   nodes=tap(nodes,'Liked songs',805,370)
                   shell('input','keyevent',4)
                   nodes=tap(dump(),'Home',160,2130)
-          shell('svc','wifi','disable')
-          shell('svc','data','disable')
-          time.sleep(4)
-          dump()
-          shell('svc','data','enable')
-          shell('svc','wifi','enable')
-          time.sleep(6)
-          dump()
           PY
           adb logcat -d -s AndroidRuntime:E | tail -40
