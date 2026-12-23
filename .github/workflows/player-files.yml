@@ -29,27 +29,27 @@ jobs:
           echo no | avdmanager create avd -n freedomtest --device pixel_6 -k 'system-images;android-34;google_apis;x86_64' --force
           find "$HOME/.android" -iname "*.ini" | head -20
           emulator -list-avds
-          emulator -avd freedomtest -no-snapshot -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -memory 2048 > /tmp/emu.log 2>&1 &
-          trap 'adb emu kill || true' EXIT
+          emulator -avd freedomtest -no-snapshot -no-window -no-audio -no-boot-anim -gpu swiftshader -feature -Vulkan -memory 3072 > /tmp/emu.log 2>&1 &
+          trap 'timeout 6 adb emu kill || true' EXIT
           timeout 80 adb wait-for-device || { tail /tmp/emu.log; exit 1; }
           for n in {1..100}; do
             if [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1 ]; then break; fi
             sleep 2
           done
-          adb shell wm size 1080x2340
-          adb shell wm density 420
+          adb shell wm size 720x1560
+          adb shell wm density 280
           adb shell input keyevent 82
           adb shell getprop ro.product.cpu.abilist
           adb install -g Freedom-Music-v1.0.6.apk
           adb shell monkey -p in.freedom.music.bitchord -c android.intent.category.LAUNCHER 1
           sleep 15
-          adb logcat -d -s AndroidRuntime:E | tail -35
-          python3 - <<'PY'
+          timeout 12 adb logcat -d -s AndroidRuntime:E | tail -35
+          python3 -u - <<'PY'
           import subprocess as sp, time, re, xml.etree.ElementTree as et
-          def shell(*args):return sp.check_output(['adb','shell',*map(str,args)],timeout=20).decode()
+          def shell(*args):return sp.check_output(['adb','shell',*map(str,args)],timeout=12).decode()
           def dump():
               time.sleep(2)
-              for _ in range(3):
+              for _ in range(2):
                   try:
                       shell('uiautomator','dump','/sdcard/ui.xml')
                       nodes=list(et.fromstring(shell('cat','/sdcard/ui.xml')).iter('node'))
@@ -67,14 +67,6 @@ jobs:
               return dump()
           def names(nodes):return [n.get('text') or n.get('content-desc') for n in nodes]
           nodes=dump()
-          shell('cmd','connectivity','airplane-mode','enable')
-          shell('svc','wifi','disable')
-          time.sleep(5)
-          dump()
-          shell('cmd','connectivity','airplane-mode','disable')
-          shell('svc','wifi','enable')
-          time.sleep(7)
-          dump()
           import wave
           with wave.open('/tmp/PlayerCheck.wav','wb') as w:
               w.setparams((1,2,16000,0,'NONE',''))
@@ -104,5 +96,18 @@ jobs:
                   nodes=tap(nodes,'Liked songs',805,370)
                   shell('input','keyevent',4)
                   nodes=tap(dump(),'Home',160,2130)
+          shell('am','force-stop','in.freedom.music.bitchord')
+          shell('svc','data','disable')
+          shell('svc','wifi','disable')
+          shell('cmd','connectivity','airplane-mode','enable')
+          time.sleep(4)
+          shell('monkey','-p','in.freedom.music.bitchord','-c','android.intent.category.LAUNCHER',1)
+          time.sleep(8)
+          dump()
+          shell('cmd','connectivity','airplane-mode','disable')
+          shell('svc','data','enable')
+          shell('svc','wifi','enable')
+          time.sleep(10)
+          dump()
           PY
-          adb logcat -d -s AndroidRuntime:E | tail -40
+          timeout 10 adb logcat -d -s AndroidRuntime:E | tail -40
