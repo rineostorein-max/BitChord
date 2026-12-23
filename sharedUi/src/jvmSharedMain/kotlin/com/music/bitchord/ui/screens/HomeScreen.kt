@@ -209,8 +209,10 @@ fun HomeScreen(
                 .flatMap { byKey[it.key].orEmpty() }
         }
     }
-    val fridayTracks = remember(fridayRows) {
-        fridayRows.flatMap { it.items }.filter { !it.videoId.isNullOrBlank() }.distinctBy { it.videoId }
+    val fridayTracks = remember(fridayRows, suggestions, chipFeed) {
+        val feedTracks = fridayRows.flatMap { it.items }.filter { !it.videoId.isNullOrBlank() }
+        val picks = if (chipFeed) emptyList() else suggestions
+        (picks + feedTracks).distinctBy { it.videoId }
     }
     // Find Your Mood's order: shuffled anew on each launch and each pull to
     // refresh, held still while the page is scrolled or left and come back to.
@@ -1315,18 +1317,22 @@ private fun androidx.compose.foundation.lazy.LazyListScope.fridayFeed(
 ) {
     val matches = tracks.playingItemMatcher(current)
     if (tracks.isNotEmpty()) {
+        val featured = 7
+        val hero = tracks.take(featured)
         item(key = "friday-feature") {
-            FeaturePager(tracks.take(7), matches, playing, open, hold)
+            FeaturePager(hero, matches, playing, open, hold)
         }
-        val suggested = suggestions.filter { candidate -> tracks.any { it.videoId == candidate.videoId } }
+        val suggested = suggestions.drop(featured).take(12).ifEmpty { suggestions }
         if (suggested.isNotEmpty()) item(key = "friday-suggestions") {
             PickPages("Suggestions", suggested, matches, playing, open, hold)
         }
-        val quick = tracks.drop(if (tracks.size > 10) 7 else 0).take(12)
+        val used = (hero + suggested).mapTo(hashSetOf()) { it.videoId }
+        val remaining = tracks.filterNot { it.videoId in used }.ifEmpty { tracks }
+        val quick = remaining.take(12)
         item(key = "friday-quick") { PickPages("Quick picks", quick, matches, playing, open, hold) }
-        if (tracks.size > 19) {
+        if (remaining.size > 12) {
             item(key = "friday-more") {
-                PickPages("More songs", tracks.drop(19).take(12), matches, playing, open, hold)
+                PickPages("More songs", remaining.drop(12).take(12), matches, playing, open, hold)
             }
         }
     }
@@ -1377,7 +1383,7 @@ private fun PickPages(
         HorizontalPager(state = pager, verticalAlignment = Alignment.Top,
             contentPadding = PaddingValues(horizontal = 12.dp), pageSpacing = 16.dp) { index ->
             Column(Modifier.fillMaxWidth()) {
-                pages[index].forEach { track ->
+            pages.getOrNull(index).orEmpty().forEach { track ->
                     Box(Modifier.padding(vertical = 2.dp)) {
                         RecentTrackRow(track, { open(track, heading) },
                             hold?.let { action -> { action(track) } }, matches(track), playing)

@@ -43,7 +43,11 @@ import com.music.bitchord.data.model.*
 import com.music.bitchord.data.spotify.LocalPlaylist
 import com.music.bitchord.data.spotify.LocalPlaylistStore
 import com.music.bitchord.data.stats.ListeningStats
-import com.music.bitchord.data.stats.ReplayPeriod
+import com.music.bitchord.data.YtMusicRepository
+import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.coroutineScope
 import com.music.bitchord.download.Downloads
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -61,7 +65,7 @@ internal fun rememberFreedomNetwork(): Boolean {
             override fun onAvailable(network: Network) { connected = online() }
             override fun onLost(network: Network) { connected = online() }
             override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
-                if (network == cm.activeNetwork) connected = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+                connected = online()
             }
         }
         cm.registerDefaultNetworkCallback(observer)
@@ -79,27 +83,92 @@ internal data class FreedomFeed(
     val refreshing: Boolean = false,
 )
 
+// Adapted from YumaPlayer's HomeSimilarRecommendationsUseCase. Each source
+// is bounded independently so one slow artist cannot discard the other results.
+private class DiscoveryCache {
+    private val results = android.util.LruCache<String, List<Song>>(24)
+
+    private suspend fun fetch(key: String, load: suspend () -> List<Song>): List<Song> {
+        results.get(key)?.let { return it }
+        val songs = try {
+            withTimeoutOrNull(3500L) { load() }.orEmpty()
+        } catch (cancel: kotlinx.coroutines.CancellationException) {
+            throw cancel
+        } catch (_: Exception) {
+            emptyList()
+        }
+        if (songs.isNotEmpty()) results.put(key, songs)
+        return songs
+    }
+
+    fun clear() = results.evictAll()
+
+    suspend fun related(taste: com.music.bitchord.data.stats.ReplaySummary): List<Song> = coroutineScope {
+        val tracks = taste.songs.map { it.song }.filter { it.videoId.matches(Regex("[A-Za-z0-9_-]{11}")) }
+            .distinctBy { it.videoId }.take(10)
+        val artists = (taste.artists.take(10).mapNotNull { it.browseId } + tracks.mapNotNull { it.artistId })
+            .filter { it.startsWith("UC") }.distinct().take(3)
+        val radios = tracks.take(2).map { song ->
+            async {
+                fetch("song:" + song.videoId) {
+                    YtMusicRepository.radio(song.videoId).getOrNull().orEmpty()
+                        .filterNot { it.videoId == song.videoId }.take(8)
+                }
+            }
+        }
+        val pages = artists.map { id ->
+            async { fetch("artist:" + id) { YtMusicRepository.artistPage(id).getOrNull()?.songs.orEmpty().take(8) } }
+        }
+        val fallback = if (artists.isEmpty()) taste.artists.take(2).map { artist ->
+            async {
+                fetch("name:" + artist.title) {
+                    YtMusicRepository.searchPage(artist.title, SearchFilter.SONGS, anonymous = false)
+                        .getOrNull()?.rows.orEmpty().mapNotNull { row ->
+                            when (row) {
+                                is SearchResult.TopTrack -> row.song
+                                is SearchResult.Track -> row.song
+                                else -> null
+                            }
+                        }.filter { it.artist.contains(artist.title, true) }.take(8)
+                }
+            }
+        } else emptyList()
+        val groups = (radios + pages + fallback).map { it.await() }
+        (0 until 8).flatMap { n -> groups.mapNotNull { it.getOrNull(n) } }.distinctBy { it.videoId }
+    }
+}
+
 @Composable
 internal fun rememberFreedomFeed(
     feed: UiState<List<HomeShelf>>, chips: List<HomeChip>, current: String?,
-    pending: Boolean, refreshing: Boolean, active: Boolean
+    pending: Boolean, refreshing: Boolean, active: Boolean, hideVideos: Boolean
 ): FreedomFeed {
     var shown by remember { mutableStateOf(FreedomFeed(UiState.Loading)) }
-    LaunchedEffect(feed, chips, current, pending, refreshing, active) {
+    val cache = remember { DiscoveryCache() }
+    LaunchedEffect(feed, chips, current, pending, refreshing, active, hideVideos) {
         if (!active) return@LaunchedEffect
         if (refreshing) {
+            cache.clear()
             shown = shown.copy(refreshing = true)
             return@LaunchedEffect
         }
-        if (pending || feed is UiState.Loading) return@LaunchedEffect
+        if (pending || feed is UiState.Loading) {
+            if (shown.state is UiState.Success) shown = shown.copy(refreshing = true)
+            return@LaunchedEffect
+        }
         if (feed !is UiState.Success) {
             shown = if (shown.state is UiState.Success) shown.copy(refreshing = false) else FreedomFeed(feed)
             return@LaunchedEffect
         }
         val suggestions = withContext(Dispatchers.Default) {
             try {
-                val taste = ListeningStats.summary(ReplayPeriod.ALL_TIME)
-                if (taste.songs.isEmpty()) emptyList() else rankHome(feed.data, taste, current)
+                val taste = ListeningStats.discoverySummary()
+                if (taste.songs.isEmpty()) emptyList() else {
+                    val related = cache.related(taste).filterNot { hideVideos && it.isVideo }
+                        .filter { it.videoId.isNotBlank() && it.videoId != current }
+                        .map { ShelfItem(it.title, it.artist, it.thumbnailUrl, it.videoId, null, it.isVideo) }
+                    rankHome(feed.data, taste, current, related)
+                }
             } catch (cancel: kotlinx.coroutines.CancellationException) {
                 throw cancel
             } catch (_: Exception) {
@@ -112,7 +181,8 @@ internal fun rememberFreedomFeed(
 }
 
 private fun rankHome(shelves: List<HomeShelf>, taste: com.music.bitchord.data.stats.ReplaySummary,
-                     current: String?): List<ShelfItem> {
+                     current: String?, related: List<ShelfItem>): List<ShelfItem> {
+            val positions = related.mapIndexed { index, item -> item.videoId to index }.toMap()
             val played = taste.songs.associate { it.song.videoId to
                 (it.plays * 3.0 + (it.ms / 60000.0).coerceAtMost(it.plays * 5.0)) }
             val performers = taste.artists.sortedByDescending { it.plays }.take(25)
@@ -141,7 +211,7 @@ private fun rankHome(shelves: List<HomeShelf>, taste: com.music.bitchord.data.st
                 labels.sumOf { (label, weight) -> if (label.contains(tag)) weight else 0.0 }
             }.filterValues { it > 0.0 }.entries.sortedByDescending { it.value }.take(5)
             val maximum = affinity.firstOrNull()?.value ?: 1.0
-            return shelves.flatMap { shelf ->
+            return (shelves + HomeShelf("Suggestions", related)).flatMap { shelf ->
                 val caption = (shelf.title + " " + shelf.subtitle).lowercase()
                 val overlap = shelf.items.sumOf { it.videoId?.let { id -> played[id] } ?: 0.0 }
                 shelf.items.mapNotNull { item ->
@@ -152,12 +222,13 @@ private fun rankHome(shelves: List<HomeShelf>, taste: com.music.bitchord.data.st
                     val genre = genres.indexOfFirst { label.contains(it) }
                     val artist = performers.indexOfFirst { item.subtitle.contains(it, true) }
                     val category = affinity.firstOrNull { label.contains(it.key) }
-                    val score = (category?.let { 150.0 * it.value / maximum } ?: 0.0) +
+                    val relevance = positions[id]?.let { 95.0 - it * 1.25 } ?: 0.0
+                    val score = relevance + (category?.let { 150.0 * it.value / maximum } ?: 0.0) +
                         overlap.coerceAtMost(15.0) + (if (genre >= 0) 42 - genre * 3 else 0) +
                         (if (artist >= 0) 34 - artist else 0) + (played[id] ?: 0.0).coerceAtMost(18.0)
                     if (score <= 0) null else item to (score * if (id in played) 0.85 else 1.0)
                 }
-            }.sortedByDescending { it.second }.distinctBy { it.first.videoId }.take(12).map { it.first }
+            }.sortedByDescending { it.second }.distinctBy { it.first.videoId }.take(32).map { it.first }
 }
 
 internal fun isFreedomLiked(song: Song, lists: List<LocalPlaylist>, offline: List<OfflinePlaylist>): Boolean =
@@ -398,6 +469,26 @@ internal fun FreedomTracks(section: String, padding: PaddingValues, back: (() ->
         }
     }
     val tracks = songs.orEmpty()
+    var removal by remember(section) { mutableStateOf<Song?>(null) }
+    val scope = rememberCoroutineScope()
+    removal?.let { target ->
+        AlertDialog(
+            onDismissRequest = { removal = null },
+            title = { Text("Remove download?") },
+            text = { Text("Permanently delete “" + target.title + "” from this device?") },
+            dismissButton = { TextButton(onClick = { removal = null }) { Text("Cancel") } },
+            confirmButton = {
+                TextButton(onClick = {
+                    removal = null
+                    scope.launch {
+                        val removed = saved[target.videoId] == target.localUri && target.localUri != null &&
+                            Downloads.delete(context, target.videoId)
+                        if (!removed) Toast.makeText(context, "Could not remove download", Toast.LENGTH_SHORT).show()
+                    }
+                }) { Text("Remove", color = Color(0xFFFF687B)) }
+            }
+        )
+    }
     val reportReady = LocalFreedomReady.current
     LaunchedEffect(back == null, songs != null) {
         if (back == null && songs != null) reportReady()
@@ -422,7 +513,20 @@ internal fun FreedomTracks(section: String, padding: PaddingValues, back: (() ->
                     Text(song.title, color = Color.White, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(song.artist, color = Color.LightGray, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                IconButton(onClick = { menu(song) }) { Icon(Icons.Rounded.MoreVert, "Song menu", tint = Color.White) }
+                if (section == "Offline songs") {
+                    var expanded by remember(song.videoId) { mutableStateOf(false) }
+                    Box {
+                        IconButton(onClick = { expanded = true }) {
+                            Icon(Icons.Rounded.MoreVert, "Download menu", tint = Color.White)
+                        }
+                        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                            DropdownMenuItem(text = { Text("Remove") }, onClick = {
+                                expanded = false
+                                removal = song
+                            })
+                        }
+                    }
+                } else IconButton(onClick = { menu(song) }) { Icon(Icons.Rounded.MoreVert, "Song menu", tint = Color.White) }
             }
         }
     }

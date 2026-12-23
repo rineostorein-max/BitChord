@@ -187,6 +187,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val _homeRecentlyPlayedLoading = MutableStateFlow(false)
     val homeRecentlyPlayedLoading: StateFlow<Boolean> = _homeRecentlyPlayedLoading.asStateFlow()
     private val homeLoadGeneration = AtomicLong(0L)
+    private var homeJob: Job? = null
 
     /**
      * Home's "Top Picks for You" row: null until built, empty if there was
@@ -334,11 +335,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      * a filter tab, which re-runs the same text against a different tab and
      * then usually goes back, and a term tapped out of the recent searches.
      *
-     * Its other half is [prefixMatch], which is what the typeahead makes worth
-     * keeping: picking "coldplay yellow" off a list is normally preceded by
-     * having searched "coldplay", and those results are close enough to leave
-     * up for the moment the narrower one takes rather than blanking the page
-     * to a spinner.
+     * Only exact, normalized query and filter pairs may reuse a page.
      */
     private data class SearchCacheEntry(
         val rows: List<SearchResult>,
@@ -1784,6 +1781,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      * experience than the stale content it replaces.
      */
     fun refresh(feed: Feed) {
+        if (feed == Feed.HOME && _selectedHomeChip.value == null) {
+            if (Feed.HOME !in _refreshing.value) startHome(refresh = true)
+            return
+        }
         if (feed in _refreshing.value) return
         if ((feed == Feed.LIBRARY || feed == Feed.MIXES) && !_signedIn.value) return
         val identity = listenerKey()
@@ -1793,8 +1794,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 when (feed) {
                 // A chip's feed refreshes on its own; the whole feed waits
                 // underneath, as it was, until the chip is left.
-                Feed.HOME -> _selectedHomeChip.value?.let { fetchHomeChip(it, identity, keepShown = true) }
-                    ?: refreshHome(identity)
+                Feed.HOME -> _selectedHomeChip.value?.let { chip ->
+                    withTimeoutOrNull(12_000L) { fetchHomeChip(chip, identity, keepShown = true) }
+                }
                 Feed.EXPLORE -> fetchExplore()
                 Feed.LIBRARY -> fetchLibrary(identity)
                 Feed.MIXES -> fetchMixes(identity)
@@ -1920,63 +1922,61 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         navigator.onDetailStackShrunk(0)
     }
 
-    fun loadHome() {
+    fun loadHome() = startHome(refresh = false)
+
+    fun reconnectHome() {
+        clearHomeChip()
+        startHome(refresh = true)
+    }
+
+    // Fetch in parallel but commit in a stable order. A previous request can
+    // never publish its late results or stop a newer refresh indicator.
+    private fun startHome(refresh: Boolean) {
         val identity = listenerKey()
         val generation = homeLoadGeneration.incrementAndGet()
-        _home.value = UiState.Loading
-        homeContinuation = null
-        homeSeenTitles.clear()
-        // A new listener, or a retry: start from the whole feed again.
-        clearHomeChip()
+        homeJob?.cancel()
+        if (!refresh) {
+            clearHomeChip()
+            _home.value = UiState.Loading
+            _homeChips.value = emptyList()
+        }
         _homeLoadingMore.value = false
-        _homeRecentlyPlayedLoading.value = _signedIn.value
-        // The core feed plus one browse per supplement. Recently played is left
-        // out: it has its own skeleton at the head of the page rather than the
-        // one at the tail.
-        _homePendingShelves.value = 1 + YtMusicRepository.HOME_SUPPLEMENT_BROWSE_IDS.size
-        loadTopPicks(identity, rebuild = false)
-        viewModelScope.launch {
-            launch {
-                try {
-                    YtMusicRepository.home()
-                        .onSuccess { feed ->
-                            if (!isCurrentHomeLoad(identity, generation)) return@onSuccess
-                            homeContinuation = feed.continuation
-                            if (feed.chips.isNotEmpty()) _homeChips.value = feed.chips
-                            publishHomeShelves(feed.shelves)
-                        }
-                        .onFailure { failure ->
-                            if (isCurrentHomeLoad(identity, generation) && _home.value !is UiState.Success) {
-                                _home.value = UiState.Error(failure.friendly())
-                            }
-                        }
-                } finally {
-                    homeShelfRequestSettled(identity, generation)
+        _homeRecentlyPlayedLoading.value = false
+        _homePendingShelves.value = 1
+        _refreshing.value = if (refresh) _refreshing.value + Feed.HOME else _refreshing.value - Feed.HOME
+        if (topPicksJob?.isActive != true) loadTopPicks(identity, rebuild = false)
+        homeJob = viewModelScope.launch {
+            try {
+                val supplements = YtMusicRepository.HOME_SUPPLEMENT_BROWSE_IDS.map { id ->
+                    async { withTimeoutOrNull(4500L) { YtMusicRepository.homeSupplement(id).getOrNull() }.orEmpty() }
                 }
-            }
-            if (_signedIn.value) {
-                launch {
-                    YtMusicRepository.homeRecentlyPlayed()
-                        .onSuccess { shelf ->
-                            if (isCurrentHomeLoad(identity, generation)) {
-                                _homeRecentlyPlayedLoading.value = false
-                                shelf?.let { publishHomeShelves(listOf(it), prepend = true) }
-                            }
-                        }
-                        .onFailure {
-                            if (isCurrentHomeLoad(identity, generation)) _homeRecentlyPlayedLoading.value = false
-                        }
+                val recent = if (_signedIn.value) async {
+                    withTimeoutOrNull(4500L) { YtMusicRepository.homeRecentlyPlayed().getOrNull() }
+                } else null
+                val core = withTimeoutOrNull(10_000L) { YtMusicRepository.home().getOrNull() }
+                val rows = listOfNotNull(recent?.await()) + core?.shelves.orEmpty() +
+                    supplements.map { it.await() }.flatten()
+                if (!isCurrentHomeLoad(identity, generation)) return@launch
+                val shelves = rows.withoutRepeatsOf(emptyList())
+                    .filter { it.items.isNotEmpty() }.distinctBy { it.title.lowercase(Locale.ROOT) }
+                if (shelves.isNotEmpty() && (core != null || _home.value !is UiState.Success)) {
+                    homeContinuation = core?.continuation
+                    homeSeenTitles.clear()
+                    shelves.forEach { homeSeenTitles.add(it.title.lowercase(Locale.ROOT)) }
+                    if (core != null) _homeChips.value = core.chips
+                    _home.value = UiState.Success(shelves)
+                } else if (_home.value !is UiState.Success) {
+                    _home.value = UiState.Error("Could not load songs. Please retry.")
                 }
-            }
-            YtMusicRepository.HOME_SUPPLEMENT_BROWSE_IDS.forEach { browseId ->
-                launch {
-                    try {
-                        YtMusicRepository.homeSupplement(browseId).onSuccess { shelves ->
-                            if (isCurrentHomeLoad(identity, generation)) publishHomeShelves(shelves)
-                        }
-                    } finally {
-                        homeShelfRequestSettled(identity, generation)
-                    }
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (failure: Exception) {
+                if (isCurrentHomeLoad(identity, generation) && _home.value !is UiState.Success)
+                    _home.value = UiState.Error(failure.friendly())
+            } finally {
+                if (generation == homeLoadGeneration.get()) {
+                    _homePendingShelves.value = 0
+                    _refreshing.value = _refreshing.value - Feed.HOME
                 }
             }
         }
@@ -2091,18 +2091,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         )
     }
 
-    /**
-     * One of the parallel first-page requests has finished. Ignored once a newer
-     * load has taken over, which has already reset the count for its own fan-out.
-     */
-    private fun homeShelfRequestSettled(identity: String?, generation: Long) {
-        if (!isCurrentHomeLoad(identity, generation)) return
-        _homePendingShelves.value = (_homePendingShelves.value - 1).coerceAtLeast(0)
-        if (_homePendingShelves.value == 0 && _home.value is UiState.Loading) {
-            _home.value = UiState.Error("Could not load songs. Please retry.")
-        }
-    }
-
     private fun isCurrentHomeLoad(identity: String?, generation: Long) =
         identity == listenerKey() && generation == homeLoadGeneration.get()
 
@@ -2123,26 +2111,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (added.isNotEmpty()) _home.value = UiState.Success(existing + added)
     }
 
-    /** Refreshes the core feed without blanking the current Play page first. */
-    private suspend fun refreshHome(identity: String?) = coroutineScope {
-        val recent = if (_signedIn.value) async { YtMusicRepository.homeRecentlyPlayed() } else null
-        // Top Picks keeps to its hour; a pull refreshes the feed, not the
-        // picks, unless the hour has already turned over.
-        if (topPicksJob?.isActive != true) loadTopPicks(identity, rebuild = false)
-        YtMusicRepository.home().onSuccess { feed ->
-            if (identity != listenerKey()) return@onSuccess
-            homeContinuation = feed.continuation
-            if (feed.chips.isNotEmpty()) _homeChips.value = feed.chips
-            homeSeenTitles.clear()
-            val shelves = feed.shelves.withoutRepeatsOf(emptyList())
-                .filter { homeSeenTitles.add(it.title.lowercase(Locale.ROOT)) }
-            if (shelves.isNotEmpty()) _home.value = UiState.Success(shelves)
-        }
-        recent?.await()?.onSuccess { shelf ->
-            if (identity == listenerKey()) shelf?.let { publishHomeShelves(listOf(it), prepend = true) }
-        }
-    }
-
     /**
      * Called as the Home list nears its end. A no-op while a page is already
      * in flight, once the feed is exhausted, or before the first page has
@@ -2150,7 +2118,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      */
     fun loadMoreHome() {
         val token = homeContinuation ?: return
-        if (_homeLoadingMore.value || Feed.HOME in _refreshing.value) return
+        if (_homeLoadingMore.value || _homePendingShelves.value > 0 || Feed.HOME in _refreshing.value) return
         val generation = homeLoadGeneration.get()
         val identity = listenerKey()
         _homeLoadingMore.value = true
@@ -2168,7 +2136,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     if (added.isNotEmpty()) _home.value = UiState.Success(existing + added)
                 }
             }
-            if (identity == listenerKey()) _homeLoadingMore.value = false
+            if (isCurrentHomeLoad(identity, generation)) _homeLoadingMore.value = false
         }
     }
 
@@ -2447,6 +2415,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun clearSearchHistory() = SearchHistory.clear()
 
     fun onQueryChange(newValue: String) {
+        if (_query.value != newValue) {
+            newestRequestId.incrementAndGet()
+            searchSession = null
+            _searchLoadingMore.value = false
+            _typeaheadResults.value = emptyList()
+            _suggestions.value = emptyList()
+            _results.value = null
+        }
         _query.value = newValue
         if (newValue.isBlank()) {
             searchSubmitted = false
@@ -2469,6 +2445,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (_searchSource.value != SearchSource.YOUTUBE) return
         // While typing, surface text completions — the pipeline already feeds
         // them through [suggestRequests] and publishes results via typeahead.
+        _suggestions.value = querySuggestions(newValue, emptyList())
         suggestRequests.tryEmit(newValue)
     }
 
@@ -2595,23 +2572,24 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val refresh: Boolean = false,
     )
 
-    private fun cacheKey(query: String, filter: SearchFilter) = "${filter.name}:$query"
+    private fun normalizeQuery(s: String) = java.text.Normalizer.normalize(s.trim(), java.text.Normalizer.Form.NFC)
+        .replace(Regex("\\s+"), " ")
 
-    /**
-     * The results of the longest earlier query this one starts with — near
-     * enough to leave up while the narrower search runs.
-     */
-    private fun prefixMatch(query: String, filter: SearchFilter): List<SearchResult>? {
-        val prefix = "${filter.name}:"
-        return searchCache.snapshot()
-            .filterKeys { it.startsWith(prefix) && query.startsWith(it.removePrefix(prefix), true) }
-            .maxByOrNull { it.key.length }
-            ?.value
-            ?.rows
+    private fun cacheKey(query: String, filter: SearchFilter) = "${filter.name}:${normalizeQuery(query).lowercase(Locale.ROOT)}"
+
+    // Yuma OnlineSearchSuggestionViewModel combines the three closest local
+    // history entries with non-duplicate online suggestions for the latest query.
+    private fun querySuggestions(input: String, remote: List<String>): List<String> {
+        val query = normalizeQuery(input)
+        if (query.isEmpty()) return emptyList()
+        val history = searchHistory.value.map { it.title }.filter { it.contains(query, true) }
+            .filterNot { it.equals(query, true) }.distinctBy { it.lowercase(Locale.ROOT) }.take(3)
+        return (listOf(query) + history + remote).map(::normalizeQuery).filter { it.isNotEmpty() }
+            .distinctBy { it.lowercase(Locale.ROOT) }
     }
 
     private fun runSearch(refresh: Boolean = false) {
-        val query = _query.value
+        val query = normalizeQuery(_query.value)
         if (query.isBlank()) {
             // Nothing in flight can still be waiting to overwrite this: the
             // id it would be checked against has already moved past it.
@@ -2651,11 +2629,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         searchRequests
             .collectLatest { request ->
                 val key = cacheKey(request.query, request.filter)
-                // Something to look at immediately: the exact answer if this
-                // query has been run before, otherwise the closest earlier
-                // one. Only fall back to a spinner with neither.
+                if (request.requestId != newestRequestId.get()) return@collectLatest
                 val exact = searchCache.get(key)
-                val cached = exact?.rows ?: prefixMatch(request.query, request.filter)
+                val cached = exact?.rows
                 _results.value = cached?.let { UiState.Success(it) } ?: UiState.Loading
                 // An explicit submit still has to reach the server even when
                 // the same query is cached: that call is what records it in
@@ -2683,12 +2659,26 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 // search by the listener's history, and an anonymous one is
                 // what filled results with songs the user never plays.
                 val result = YtMusicRepository.searchPage(request.query, request.filter, anonymous = false)
+                // Use Yuma's separate summary and filtered paths. If the summary
+                // has few playable tracks, fill from the song filter in service order.
+                val songs = if (request.filter == SearchFilter.ALL &&
+                    result.getOrNull()?.rows.orEmpty().count { it is SearchResult.TopTrack || it is SearchResult.Track } < 5 &&
+                    request.requestId == newestRequestId.get()) {
+                    withTimeoutOrNull(3000L) {
+                        YtMusicRepository.searchPage(request.query, SearchFilter.SONGS, anonymous = false).getOrNull()
+                    }
+                } else null
                 // A search that has been superseded shouldn't land on screen,
                 // whether it succeeded or failed.
                 if (request.requestId != newestRequestId.get()) return@collectLatest
                 _results.value = result.fold(
-                    onSuccess = { page -> published(page, key, request.requestId) },
-                    onFailure = { failure -> UiState.Error(failure.friendly()) },
+                    onSuccess = { page -> published(page, key, request.requestId, songs?.rows.orEmpty().take(8)) },
+                    onFailure = { failure ->
+                        if (songs != null && songs.rows.isNotEmpty()) {
+                            searchSession = SearchSession(key, request.requestId, SearchFilter.SONGS, songs.continuation)
+                            UiState.Success(songs.rows.distinctBy(::searchResultKey))
+                        } else cached?.let { UiState.Success(it) } ?: UiState.Error(failure.friendly())
+                    },
                 )
             }
     }
@@ -2710,8 +2700,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 next.onSuccess { page ->
                     val current = (_results.value as? UiState.Success)?.data.orEmpty()
                     val merged = (current + page.rows).distinctBy(::searchResultKey)
-                    searchCache.put(session.key, SearchCacheEntry(merged, page.continuation))
-                    searchSession = session.copy(continuation = page.continuation)
+                    val continuation = page.continuation?.takeUnless { it == token }
+                    searchCache.put(session.key, SearchCacheEntry(merged, continuation))
+                    searchSession = session.copy(continuation = continuation)
                     _results.value = UiState.Success(merged)
                 }
                 _searchLoadingMore.value = false
@@ -2749,12 +2740,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             .debounce(SUGGEST_DEBOUNCE_MS)
             .collectLatest { input ->
                 if (!stillWanted(input)) return@collectLatest
-                val fetched = YtMusicRepository.searchSuggestions(input).getOrNull()
-                    ?: return@collectLatest
-                // Asked again on the way back; the field is live throughout.
-                if (!stillWanted(input)) return@collectLatest
-                _suggestions.value = listOf(input) +
-                    fetched.filterNot { it.equals(input, ignoreCase = true) }
+                val fetched = YtMusicRepository.searchSuggestions(normalizeQuery(input)).getOrNull().orEmpty()
+                if (stillWanted(input)) _suggestions.value = querySuggestions(input, fetched)
             }
     }
 
@@ -2781,14 +2768,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     _typeaheadResults.value = emptyList()
                     return@collectLatest
                 }
-                val result = YtMusicRepository.searchTypeahead(input).getOrNull()
-                // If the field moved on, drop the result silently.
-                if (_query.value != input) {
-                    _typeaheadResults.value = emptyList()
-                    return@collectLatest
-                }
-                // Cap results so the dropdown doesn't grow unbounded.
-                _typeaheadResults.value = result?.rows.orEmpty().take(TYPEAHEAD_MAX_RESULTS)
+                val result = YtMusicRepository.searchTypeahead(normalizeQuery(input)).getOrNull()
+                if (_query.value != input || searchSubmitted || _searchSource.value != SearchSource.YOUTUBE) return@collectLatest
+                _typeaheadResults.value = result?.rows.orEmpty().distinctBy(::searchResultKey).take(TYPEAHEAD_MAX_RESULTS)
             }
     }
 
@@ -2797,8 +2779,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         page: YtMusicRepository.SearchPage,
         key: String,
         requestId: Long,
+        extraSongs: List<SearchResult>,
     ): UiState<List<SearchResult>> {
-        val rows = page.rows
+        val rows = (page.rows + extraSongs).distinctBy(::searchResultKey)
         if (rows.isEmpty()) return UiState.Error(text(R.string.no_results))
         searchCache.put(key, SearchCacheEntry(rows, page.continuation))
         searchSession = SearchSession(key, requestId, _filter.value, page.continuation)
@@ -2942,7 +2925,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
          * full search is heavier than a suggestion request, and the UI only
          * needs a few results to fill the dropdown.
          */
-        const val TYPEAHEAD_MEDIA_DEBOUNCE_MS = 350L
+        const val TYPEAHEAD_MEDIA_DEBOUNCE_MS = 230L
 
         /**
          * Maximum number of live media results shown in the typeahead dropdown.

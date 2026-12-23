@@ -2257,15 +2257,15 @@ internal fun LyricsPanel(
                 val alignEnd = duet && line.alignment == LyricAlignment.End
                 val style = if (isSynced) {
                     MaterialTheme.typography.headlineLarge.copy(
-                        fontSize = 34.sp,
-                        lineHeight = 41.sp,
+                        fontSize = 40.sp,
+                        lineHeight = 49.sp,
                         fontWeight = FontWeight.ExtraBold,
                         textAlign = if (alignEnd) TextAlign.End else TextAlign.Start,
                     )
                 } else {
                     MaterialTheme.typography.headlineMedium.copy(
-                        fontSize = 30.sp,
-                        lineHeight = 38.sp,
+                        fontSize = 36.sp,
+                        lineHeight = 45.sp,
                         fontWeight = FontWeight.ExtraBold,
                         textAlign = if (alignEnd) TextAlign.End else TextAlign.Start,
                     )
@@ -3273,13 +3273,13 @@ private fun String.hasMalayalam() = any { it in '\u0D00'..'\u0D7F' }
 private fun TextStyle.forMalayalam(text: String): TextStyle {
     if (!text.hasMalayalam()) return this
     val large = fontSize.value >= 28f
-    val size = if (large) 27.sp else if (fontSize.value > 16f) 16.sp else fontSize
+    val size = if (large) 34.sp else if (fontSize.value > 16f) 16.sp else fontSize
     return copy(
         fontFamily = FontFamily.Default,
         fontWeight = if (large) FontWeight.Bold else FontWeight.Medium,
         fontSize = size,
         letterSpacing = 0.sp,
-        lineHeight = if (large) 43.sp else if (size.value <= 16f) 24.sp else lineHeight,
+        lineHeight = if (large) 51.sp else if (size.value <= 16f) 24.sp else lineHeight,
         lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None),
     )
 }

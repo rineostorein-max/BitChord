@@ -337,6 +337,18 @@ object ListeningStats {
         }.toList()
     }
 
+    /** Rolling listening window used only for discovery, independent of calendar weeks. */
+    suspend fun discoverySummary(): ReplaySummary = withContext(Dispatchers.IO) {
+        flushAndAwait()
+        val today = LocalDate.now()
+        val window = today.minusDays(13) to today
+        val merged = MergedBucket()
+        allMonths().filter { it.atEndOfMonth() >= window.first && it.atDay(1) <= today }
+            .forEach { month -> bucketsOf(month).forEach { merged.add(it, window) } }
+        val recent = merged.toSummary(ReplayPeriod.THIS_WEEK, today, window)
+        if (recent.songs.isEmpty()) summary(ReplayPeriod.ALL_TIME) else recent
+    }
+
     suspend fun summary(period: ReplayPeriod): ReplaySummary = withContext(Dispatchers.IO) {
         flushAndAwait()
         val today = LocalDate.now()
@@ -704,9 +716,9 @@ object ListeningStats {
             }
         }
 
-        fun toSummary(period: ReplayPeriod, today: LocalDate): ReplaySummary {
-            // For weekly mode, compute per-entity totals from day-level sub-buckets.
-            val weekRange = if (period.needsDayFilter()) period.range(today) else null
+        fun toSummary(period: ReplayPeriod, today: LocalDate,
+                      window: Pair<LocalDate, LocalDate>? = null): ReplaySummary {
+            val weekRange = window ?: if (period.needsDayFilter()) period.range(today) else null
 
             val songTotals = if (weekRange != null) {
                 tracks.values.mapNotNull { entry ->

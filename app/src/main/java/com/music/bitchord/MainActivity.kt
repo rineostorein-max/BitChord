@@ -1321,11 +1321,20 @@ private fun BitChordApp(
     val refreshing by viewModel.refreshing.collectAsStateWithLifecycle()
     val freedomOnline = rememberFreedomNetwork()
     var lostNetwork by remember { mutableStateOf(!freedomOnline) }
-    LaunchedEffect(freedomOnline) {
-        if (!freedomOnline) lostNetwork = true
-        else if (lostNetwork) {
+    LaunchedEffect(freedomOnline, selectedTab) {
+        if (!freedomOnline) {
+            if (!lostNetwork || selectedTab == TAB_SEARCH || selectedTab == TAB_EXPLORE) {
+                navigator.clear()
+                viewModel.clearDetail()
+                viewModel.closeMoodGenre()
+                viewModel.selectHomeChip(null)
+                searchFocusRequested = false
+                selectedTab = TAB_HOME
+            }
+            lostNetwork = true
+        } else if (lostNetwork) {
             lostNetwork = false
-            if (homeState !is UiState.Success) viewModel.loadHome()
+            viewModel.reconnectHome()
         }
     }
     val currentFeed = when {
@@ -1339,6 +1348,7 @@ private fun BitChordApp(
     val homePage = rememberFreedomFeed(
         visibleHomeState, homeChips, player.song?.videoId,
         pending = pendingShelves > 0 || homeRecentlyPlayedLoading,
+        hideVideos = hideHomeVideos,
         refreshing = homeRefreshing && selectedHomeChip == null,
         active = currentFeed == MainViewModel.Feed.HOME && selectedHomeChip == null,
     )
@@ -1463,6 +1473,13 @@ private fun BitChordApp(
             BottomTab(settingsLabel, Icons.Rounded.Settings),
         )
     }
+    // Keep destination IDs stable while the visible buttons change.
+    val destinations = remember(freedomOnline) {
+        if (freedomOnline) tabs.indices.toList() else listOf(TAB_HOME, TAB_LIBRARY, TAB_SETTINGS)
+    }
+    val visibleTabs = remember(tabs, destinations) { destinations.map { tabs[it] } }
+    val visibleTabIndex = destinations.indexOf(if (AppRoute.Settings in navigator) TAB_SETTINGS else selectedTab)
+        .coerceAtLeast(0)
 
     val scope = rememberCoroutineScope()
 
@@ -4386,7 +4403,8 @@ private fun BitChordApp(
                     // One tab handler, whichever bar is drawing it.
                     // A tab is a fresh start: everything pushed over the old one —
                     // routes and release pages alike — goes with it.
-                    val onTabSelected: (Int) -> Unit = { index ->
+            val onTabSelected: (Int) -> Unit = select@{ position ->
+                val index = destinations.getOrNull(position) ?: return@select
                         navigator.clear()
                         viewModel.closeMoodGenre()
             if (index == TAB_SETTINGS) navigator.push(AppRoute.Settings)
@@ -4429,8 +4447,8 @@ private fun BitChordApp(
                         // controls dock into the tab bar rather than riding above it,
                         // and the pair folds together on scroll. See [GlassNavBar].
                         GlassNavBar(
-                            tabs = tabs,
-                selectedIndex = if (AppRoute.Settings in navigator) TAB_SETTINGS else selectedTab,
+                    tabs = visibleTabs,
+                    selectedIndex = visibleTabIndex,
                             onTabSelected = onTabSelected,
                             scrollConnection = navBarScroll,
                             song = player.song,
@@ -4497,8 +4515,8 @@ private fun BitChordApp(
                             Spacer(Modifier.height(8.dp))
                         }
                         FloatingBottomBar(
-                            tabs = tabs,
-                selectedIndex = if (AppRoute.Settings in navigator) TAB_SETTINGS else selectedTab,
+                        tabs = visibleTabs,
+                        selectedIndex = visibleTabIndex,
                             hazeState = hazeState,
                             onTabSelected = onTabSelected,
                             onActiveTabTap = onActiveTabTap,
