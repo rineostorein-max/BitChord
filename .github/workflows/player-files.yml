@@ -13,7 +13,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: Freedom-Music-v1
-          run-id: 51391229813
+          run-id: 51401751962
           github-token: ${{ github.token }}
       - name: Verify APK on emulator
         run: |
@@ -40,7 +40,7 @@ jobs:
           adb shell wm density 280
           adb shell input keyevent 82
           adb shell getprop ro.product.cpu.abilist
-          adb install -g Freedom-Music-v1.0.6.apk
+          adb install -g Freedom-Music-v1.0.7.apk
           adb shell monkey -p in.freedom.music.bitchord -c android.intent.category.LAUNCHER 1
           sleep 15
           timeout 12 adb logcat -d -s AndroidRuntime:E | tail -35
@@ -67,6 +67,24 @@ jobs:
               return dump()
           def names(nodes):return [n.get('text') or n.get('content-desc') for n in nodes]
           nodes=dump()
+          nodes=tap(nodes,'Settings',620,1430)
+          def scroll():
+              shell('input','swipe',350,1250,350,220,420)
+              return dump()
+          def pos(nodes):
+              return [(n.get('text') or n.get('content-desc'),n.get('bounds')) for n in nodes if (n.get('text') or n.get('content-desc')) in ('Language','Developer by Abdul Samad','1.0.7','Home','Settings')]
+          top=names(nodes)
+          nodes=scroll()
+          end=names(nodes)
+          print('CHECK footer',pos(nodes))
+          print('CHECK unchanged on second swipe',pos(nodes)==pos(scroll()))
+          print('CHECK visible',all(t in end for t in ['Language','Developer by Abdul Samad','1.0.7']))
+          print('CHECK removed',set(top+end).intersection({'Freedom Music for watch','Connect to PC','Listen Together','Sources','Direct Source Stream','Network','Performance','Backup and Restore','GitHub','Discord','Website'}))
+          nodes=tap(nodes,'Miscellaneous',350,850)
+          print('CHECK icon absent','App icon' not in names(nodes)+names(scroll()))
+          shell('input','keyevent',4)
+          shell('input','keyevent',4)
+          time.sleep(2)
           import wave
           with wave.open('/tmp/PlayerCheck.wav','wb') as w:
               w.setparams((1,2,16000,0,'NONE',''))
@@ -81,33 +99,8 @@ jobs:
               if 'Now Playing' in names(nodes):
                   print('FOOTER',[(n.get('text') or n.get('content-desc'),n.get('bounds')) for n in nodes[-12:]])
                   nodes=tap(nodes,'More',980,143)
-                  if 'Liked Songs' in names(nodes):
-                      nodes=tap(nodes,'Liked Songs',440,1040)
-                      nodes=tap(nodes,'Add to Playlist',490,1120)
-                      if 'Create playlist' in names(nodes):
-                          nodes=tap(nodes,'Create playlist',530,1080)
-                          shell('input','text','PlayerCheck')
-                          nodes=tap(dump(),'Save',810,1500)
-                  for _ in range(4):
-                      if 'Library' in names(nodes):break
-                      shell('input','keyevent',4)
-                      nodes=dump()
-                  nodes=tap(nodes,'Library',540,2150)
-                  nodes=tap(nodes,'Liked songs',805,370)
-                  shell('input','keyevent',4)
-                  nodes=tap(dump(),'Home',160,2130)
-          shell('am','force-stop','in.freedom.music.bitchord')
-          shell('svc','data','disable')
-          shell('svc','wifi','disable')
-          shell('cmd','connectivity','airplane-mode','enable')
-          time.sleep(4)
-          shell('monkey','-p','in.freedom.music.bitchord','-c','android.intent.category.LAUNCHER',1)
-          time.sleep(8)
-          dump()
-          shell('cmd','connectivity','airplane-mode','disable')
-          shell('svc','data','enable')
-          shell('svc','wifi','enable')
-          time.sleep(10)
-          dump()
+                  print('CHECK menu',names(nodes))
+                  shell('input','swipe',330,1270,330,430,530)
+                  dump()
           PY
           timeout 10 adb logcat -d -s AndroidRuntime:E | tail -40
