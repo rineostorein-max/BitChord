@@ -2659,9 +2659,9 @@ private fun PanelVoice(
             glowAlpha = glowAlpha,
             glowRoom = room,
             feather = isActive,
-            rise = rise,
-            alignEnd = alignEnd,
             rise = rise && !line.text.hasMalayalam(),
+            alignEnd = alignEnd,
+            laneLocked = laneLocked,
             translationProgress = translationProgress,
             color = Color.White,
         )
