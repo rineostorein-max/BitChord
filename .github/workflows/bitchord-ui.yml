@@ -21,12 +21,75 @@ jobs:
         run: |
           bash gradlew :app:assembleProdDebug --max-workers=3 --continue
           find app/build/outputs/apk -name '*.apk'
-          cp "$(find app/build/outputs/apk -iname '*arm64*.apk' | head -1)" Freedom-Music-v1.0.5.apk
+          cp "$(find app/build/outputs/apk -iname '*arm64*.apk' | head -1)" Freedom-Music-v1.0.6.apk
           sdk=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
-          "$sdk/apksigner" verify --verbose Freedom-Music-v1.0.5.apk
-          "$sdk/aapt" dump badging Freedom-Music-v1.0.5.apk | grep -E '^package:|^application-label:|^native-code:'
+          "$sdk/apksigner" verify --verbose Freedom-Music-v1.0.6.apk
+          "$sdk/aapt" dump badging Freedom-Music-v1.0.6.apk | grep -E '^package:|^application-label:|^native-code:'
       - uses: actions/upload-artifact@v4
         with:
           name: Freedom-Music-v1
-          path: Freedom-Music-v1.0.5.apk
+          path: Freedom-Music-v1.0.6.apk
           if-no-files-found: error
+      - name: Check Freedom UI on emulator
+        if: contains(github.event.head_commit.message, '[check-ui]')
+        timeout-minutes: 10
+        continue-on-error: true
+        run: |
+          set -eu
+          export PATH="$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
+          test -e /dev/kvm || { echo "No emulator acceleration"; exit 1; }
+          sudo chmod g+rw /dev/kvm
+          sudo setfacl -m u:"$USER":rw /dev/kvm || sudo chown "$USER" /dev/kvm
+          sdkmanager --install 'system-images;android-34;google_apis;x86_64' emulator >/tmp/sdk-out
+          echo no | avdmanager create avd -n FreedomTest -k 'system-images;android-34;google_apis;x86_64' --force
+          emulator -avd FreedomTest -no-snapshot -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -memory 2048 > /tmp/emu.log 2>&1 &
+          trap 'adb emu kill || true' EXIT
+          timeout 180 adb wait-for-device || { tail /tmp/emu.log; exit 1; }
+          for n in {1..100}; do
+            if [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1 ]; then break; fi
+            sleep 2
+          done
+          adb shell wm size 1080x2340
+          adb shell wm density 420
+          adb shell input keyevent 82
+          adb install -g "$(find app/build/outputs/apk -name '*x86_64*.apk' | head -1)"
+          adb shell monkey -p in.freedom.music.bitchord -c android.intent.category.LAUNCHER 1
+          sleep 9
+          python3 - <<'PY'
+          import subprocess as sp, time, re, xml.etree.ElementTree as et
+          def shell(*args):return sp.check_output(['adb','shell',*map(str,args)],timeout=20).decode()
+          def dump():
+              time.sleep(2)
+              for _ in range(3):
+                  try:
+                      shell('uiautomator','dump','/sdcard/ui.xml')
+                      nodes=list(et.fromstring(shell('cat','/sdcard/ui.xml')).iter('node'))
+                      print('SCREEN', [n.get('text') or n.get('content-desc') for n in nodes if n.get('text') or n.get('content-desc')][:40])
+                      return nodes
+                  except Exception as e:print(e)
+              return []
+          def tap(nodes,name,x,y):
+              for n in nodes[::-1]:
+                  if name in (n.get('text'),n.get('content-desc')):
+                      a,b,c,d=map(int,re.findall('[0-9]+',n.get('bounds')))
+                      x,y=(a+c)//2,(b+d)//2
+                      break
+              shell('input','tap',x,y)
+              return dump()
+          nodes=dump()
+          nodes=tap(nodes,'Library',540,2150)
+          if any(n.get('text')=='Create playlist' for n in nodes):
+              nodes=tap(nodes,'Create playlist',800,500)
+              shell('input','text','FreedomTest')
+              nodes=tap(dump(),'Save',810,1500)
+              nodes=tap(nodes,'Playlist menu',970,810)
+              shell('input','keyevent',4)
+              nodes=dump()
+          nodes=tap(nodes,'Settings',935,2150)
+          shell('input','swipe',500,1840,500,490,520)
+          nodes=dump()
+          nodes=tap(nodes,'Miscellaneous',520,1150)
+          shell('input','swipe',500,1850,500,300,420)
+          dump()
+          PY
+          adb logcat -d -s AndroidRuntime:E | tail -40

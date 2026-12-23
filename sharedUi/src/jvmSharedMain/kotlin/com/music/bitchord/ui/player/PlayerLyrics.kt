@@ -3515,3 +3515,30 @@ private fun malayalamLatin(text: String): String = buildString {
         } else append(malayalamVowels[ch] ?: malayalamMarks[ch] ?: ch.toString())
     }
 }
+
+/** Sole footer of the transport. Follow the same adjusted clock as the expanded lyrics. */
+@Composable
+internal fun FreedomLyricPreview(
+    lines: List<LyricLine>, track: String, playhead: LyricPlayhead, playing: Boolean,
+    onExpand: () -> Unit,
+) {
+    val sung = remember(track, lines) { lines.filterNot { it.isGap || it.text.isBlank() } }
+    val timed = remember(sung) { sung.any { it.timeMs > 0L } }
+    val line = if (timed) {
+        val clock = rememberLyricClock(track, playhead, playing)
+        val index by remember(sung, clock) {
+            derivedStateOf { findActiveYumaLineIndex(sung, clock.longValue).coerceAtLeast(0) }
+        }
+        sung.getOrNull(index)
+    } else sung.firstOrNull()
+    val label = line?.text?.trim() ?: "No Lyrics"
+    Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
+        .background(Color.White.copy(alpha = 0.09f))
+        .clickable(enabled = line != null, onClick = onExpand)
+        .padding(horizontal = 14.dp, vertical = 12.dp), contentAlignment = Alignment.Center) {
+        Text(text = label, style = TextStyle(fontSize = 16.sp, lineHeight = 24.sp,
+            fontWeight = FontWeight.Medium).forMalayalam(label),
+            textAlign = TextAlign.Center, color = Color.White.copy(alpha = if (line == null) 0.65f else 1f),
+            maxLines = 2, overflow = TextOverflow.Ellipsis)
+    }
+}

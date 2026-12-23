@@ -212,14 +212,14 @@ fun SongActionsMenu(
     // This is about the rating identity, not whether local bytes exist.
     val isOffline = song.usesDeviceLikes(signedIn)
 
-    val rows: @Composable ColumnScope.() -> Unit = {
+    val rows: @Composable ColumnScope.() -> Unit = menuRows@{
         // Groups are drawn as they turn out to have something in them, and the
         // separator goes *before* a group, never after — so a menu whose last
         // group is empty doesn't end on a stray line.
         var drawnAny = false
         fun startsGroup(): Boolean = drawnAny.also { drawnAny = true }
         val canRate = isOffline || signedIn
-        val shareAction = onShare?.takeIf { !isOffline && playerTools == null }
+        val shareAction = onShare?.takeIf { !isOffline }
         if (playerTools != null) {
             playerTools({ pickingSleepTimer = true }, { showingSongInfo = true })
             var chooseList by remember(song.videoId) { mutableStateOf(false) }
@@ -232,12 +232,29 @@ fun SongActionsMenu(
             }
             if (chooseList) com.music.bitchord.FreedomPlaylistPicker(song) { chooseList = false }
             ActionRow(SfIcons.AddToPlaylist, "Add to Playlist") { chooseList = true }
-            startsGroup()
+            // The active track has a closed list of actions. Never fall through to
+            // the general-purpose context menu, even while metadata is loading.
+            IosMenuSeparator()
+            ActionRow(SfIcons.Upgrade, stringResource(R.string.upgrade_quality),
+                enabled = onUpgradeQuality != null && !upgradeQualityInProgress) { onUpgradeQuality?.invoke() }
+            ActionRow(if (isAudioVersion) SfIcons.Video else SfIcons.MusicNote,
+                stringResource(if (isAudioVersion) R.string.convert_to_video else R.string.convert_to_audio),
+                enabled = onToggleAudioVersion != null && !audioVersionMissing) { onToggleAudioVersion?.invoke() }
+            ActionRow(SfIcons.PlayNext, stringResource(R.string.play_next), onClick = onPlayNext)
+            DownloadRow(song, palette, isOffline, onDownload)
+            IosMenuSeparator()
+            val album = song.albumId
+            val artists = song.openableArtists()
+            ActionRow(SfIcons.Album, stringResource(R.string.open_album), description = song.albumName,
+                enabled = !album.isNullOrBlank()) { album?.let(onOpenAlbum) }
+            ActionRow(SfIcons.Artist, stringResource(R.string.open_artist), description = song.artist,
+                enabled = artists.isNotEmpty()) { onOpenArtist(artists) }
+            return@menuRows
         }
 
         // Leads with the actions it is opened for most, as tiles: the rating
         // — kept up after a tap, so the new state shows in place — and Share.
-        if (playerTools == null && (canRate || shareAction != null)) {
+        if (canRate || shareAction != null) {
             if (startsGroup()) IosMenuSeparator()
             IosMenuQuickActions {
                 if (canRate) {
@@ -330,7 +347,7 @@ fun SongActionsMenu(
         // playlist's answer there, not YouTube's, and neither needs an account.
         // Remove stands without an account too: a playlist imported onto
         // this device is the user's to edit while signed out.
-        if (playerTools == null && (canRate || onRemoveFromPlaylist != null)) {
+        if (canRate || onRemoveFromPlaylist != null) {
             if (startsGroup()) IosMenuSeparator()
             if (canRate) {
                 ActionRow(
@@ -354,7 +371,7 @@ fun SongActionsMenu(
         // ride in this group rather than one of their own because for a
         // device file they can all be absent, and a group may not be empty.
         if (startsGroup()) IosMenuSeparator()
-        if (playerTools == null) ActionRow(
+        ActionRow(
             icon = SfIcons.Radio,
             label = stringResource(R.string.start_radio),
             accent = palette.accent,
@@ -367,7 +384,7 @@ fun SongActionsMenu(
                 accent = palette.accent,
                 onClick = onPlayNext,
             )
-            if (playerTools == null) ActionRow(
+            ActionRow(
                 icon = SfIcons.PlayLast,
                 label = stringResource(R.string.add_to_queue),
                 accent = palette.accent,
@@ -375,7 +392,7 @@ fun SongActionsMenu(
             )
         }
         DownloadRow(song, palette, isOffline, onDownload)
-        if (playerTools == null) onRemoveFromCache?.let {
+        onRemoveFromCache?.let {
             ActionRow(
                 icon = SfIcons.Trash,
                 label = stringResource(R.string.remove_from_cache),
@@ -383,7 +400,7 @@ fun SongActionsMenu(
                 onClick = it,
             )
         }
-        if (playerTools == null) WebDavUploadRow(song, palette, song.localUri != null, onUploadToWebDav)
+        WebDavUploadRow(song, palette, song.localUri != null, onUploadToWebDav)
 
         if (startsGroup()) IosMenuSeparator()
         // Names where each one leads under it, as a menu's "Go to" does.
@@ -411,15 +428,15 @@ fun SongActionsMenu(
                 description = song.artist.takeIf { it.isNotBlank() },
             ) { onOpenArtist(creditedArtists) }
         }
-        if (playerTools == null) ActionRow(SfIcons.Info, stringResource(R.string.song_info), accent = palette.accent) {
+        ActionRow(SfIcons.Info, stringResource(R.string.song_info), accent = palette.accent) {
             showingSongInfo = true
         }
 
         // The player's own: about the track playing right now rather than
         // about the song as a thing in a library.
-        if (playerTools == null && (showSleepTimer || onLyricsOffset != null || onAutomixOverview != null || onCopyLog != null)) {
+        if (showSleepTimer || onLyricsOffset != null || onAutomixOverview != null || onCopyLog != null) {
             if (startsGroup()) IosMenuSeparator()
-            if (showSleepTimer && playerTools == null) {
+            if (showSleepTimer) {
                 ActionRow(
                     icon = SfIcons.SleepTimer,
                     label = stringResource(R.string.sleep_timer),

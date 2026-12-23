@@ -20,5 +20,8 @@
     </style>
     <style name="Theme.BitChord.Launch" parent="Theme.BitChord">
         <item name="android:windowBackground">@drawable/freedom_start</item>
+        <item name="android:windowSplashScreenBackground">@android:color/black</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/freedom_lockup</item>
+        <item name="android:windowSplashScreenAnimationDuration">0</item>
     </style>
 </resources>

@@ -1027,8 +1027,6 @@ fun NowPlayingScreen(
     var showAudioOutput by remember { mutableStateOf(false) }
     var showVideoQuality by remember { mutableStateOf(false) }
     var showLyricsProviders by remember { mutableStateOf(false) }
-    // Gated on the Bluetooth permission the first time — see [rememberOutputPicker].
-    val openAudioOutput = rememberOutputPicker { showAudioOutput = true }
     // Listening in a party whose host has taken the controls: the transport
     // keeps only play/pause, which from here moves this device alone.
     val controlsLocked = rememberControlsLocked()
@@ -1037,10 +1035,8 @@ fun NowPlayingScreen(
     // see [ListenTogetherMembersSheet]. Only meaningful once there is a party
     // to show, so the pill and the caption fall back to [onListenTogether]
     // itself (create/join) when there isn't one.
-    val openListenTogetherMembers: () -> Unit = { showListenTogetherMembers = true }
 
     val syncedLyricsEnabled by PlayerSettings.syncedLyrics.collectAsStateWithLifecycle()
-    val hideLyricsPreview by PlayerSettings.hideLyricsPreview.collectAsStateWithLifecycle()
     val lyricsOffsetMs by PlayerSettings.lyricsOffsetMs.collectAsStateWithLifecycle()
     // A lambda, not a value: read by the lyric strip and panel in scopes of
     // their own, so a tick recomposes them and not the player around them.
@@ -1048,14 +1044,8 @@ fun NowPlayingScreen(
     val seekToLyric: (Long) -> Unit = { lineTimeMs ->
         onSeek(adjustedLyricsSeekTarget(lineTimeMs, lyricsOffsetMs))
     }
-    val hideVolumeBar by PlayerSettings.hideVolumeBar.collectAsStateWithLifecycle()
 
     val disableBlendEffects by PlayerSettings.disableBlendEffects.collectAsStateWithLifecycle()
-    // The lyric slot above the scrubber: the tallest line it holds — titleMedium's
-    // own line box — and the 4dp each of them is padded by above and below.
-    val lyricSlotHeight = with(density) {
-        (MaterialTheme.typography.titleMedium.lineHeight.takeIf { it.isSpecified }?.toDp() ?: 24.dp).coerceAtLeast(25.sp.toDp())
-    } + 8.dp
     val hideSongStatus by PlayerSettings.hideSongStatus.collectAsStateWithLifecycle()
 
     // Animated cover art: the looping video some labels publish alongside a
@@ -1234,7 +1224,7 @@ fun NowPlayingScreen(
     LaunchedEffect(queueOpen) { if (!queueOpen) queueScrolling = false }
     val panelScrolling = lyricsScrolling || queueScrolling
     var lyricsControlsOpen by remember {
-        mutableStateOf(restoredPlayerScreen == LastPlayerScreen.LYRICS)
+        mutableStateOf(false)
     }
     val karaokeFeature by PlayerSettings.karaokeFeature.collectAsStateWithLifecycle()
     // Each tap or slide on Karaoke's controls, which restarts the wait before they hide.
@@ -1270,16 +1260,13 @@ fun NowPlayingScreen(
     // open but the half-player was not, so every trip into lyrics briefly
     // started an exit animation and reversed it on the following frame.
     val openLyrics: () -> Unit = {
-        lyricsControlsOpen = true
+        lyricsControlsOpen = false
         lyricsOpen = true
         queueOpen = false
     }
     val closeLyrics: () -> Unit = {
         lyricsControlsOpen = false
         lyricsOpen = false
-    }
-    val toggleLyrics: () -> Unit = {
-        if (lyricsOpen) closeLyrics() else openLyrics()
     }
     val toggleQueue: () -> Unit = {
         val opening = !queueOpen
@@ -1504,28 +1491,13 @@ fun NowPlayingScreen(
         label = "artScale",
     )
 
-    val volume = rememberPlayerVolume()
-    // Present when you arrive, out of the way once you are actually reading.
-    //
-    // The panel opens with the player under it so the scrubber and transport
-    // are there to be reached, and this is the other half of that bargain: left
-    // alone for [LYRICS_CONTROLS_IDLE_MS] it stands down and gives the words the
-    // whole screen. Scrolling up brings it back and restarts the wait, since
-    // that write to [lyricsControlsOpen] re-keys this effect.
-    //
-    // Never while a finger is on the scrubber or the volume bar: those are the
-    // two controls that are *being used* while nothing else on screen moves,
-    // and timing out underneath them would take the thing away mid-gesture.
-    // Nor while Karaoke's mic is spinning: the wait starts once it is ready, so
-    // the stem sliders are there to be reached when it is. Touching those
-    // restarts it, as scrolling up does.
     val karaokeOn by PlayerSettings.karaokeEnabled.collectAsStateWithLifecycle()
     val karaokeStatus by PlayerSettings.karaokeStatus.collectAsStateWithLifecycle()
     val karaokePreparing = karaokeOn && karaokeStatus == KaraokeStatus.Preparing
     LaunchedEffect(
-        lyricsOpen, lyricsControlsOpen, scrub.scrubbing, volume.dragging, karaokePreparing, lyricsControlsTouches,
+        lyricsOpen, lyricsControlsOpen, scrub.scrubbing, karaokePreparing, lyricsControlsTouches,
     ) {
-        if (!yumaImmersive && lyricsOpen && lyricsControlsOpen && !scrub.scrubbing && !volume.dragging && !karaokePreparing) {
+        if (lyricsOpen && lyricsControlsOpen && !scrub.scrubbing && !karaokePreparing) {
             delay(LYRICS_CONTROLS_IDLE_MS)
             lyricsControlsOpen = false
         }
@@ -1709,13 +1681,12 @@ fun NowPlayingScreen(
         spotifyCanvasAutoHide,
         isPlaying,
         scrub.scrubbing,
-        volume.dragging,
         lyricsOpen,
         queueOpen,
         mixing,
     ) {
         if (!spotifyCanvasPresentation || !spotifyCanvasControlsOpen ||
-            !spotifyCanvasAutoHide || !isPlaying || scrub.scrubbing || volume.dragging ||
+            !spotifyCanvasAutoHide || !isPlaying || scrub.scrubbing ||
             lyricsOpen || queueOpen || mixing
         ) return@LaunchedEffect
         delay(SPOTIFY_CANVAS_CONTROLS_IDLE_MS)
@@ -1917,8 +1888,6 @@ fun NowPlayingScreen(
         haptics.play(Haptic.Select)
         scrub.release(onSeekFraction)
     }
-    val onVolumeChange: (Float) -> Unit = volume::drag
-    val onVolumeChangeFinished: () -> Unit = volume::release
 
     val queuePlaybackControls: @Composable () -> Unit = {
         QueuePlaybackControls(
@@ -1932,43 +1901,12 @@ fun NowPlayingScreen(
         )
     }
 
-    // Lyrics, output and queue, with the output name under them — the row both
-    // layouts end on, and the only thing in the landscape player's left column
-    // besides the sleeve.
-    val queueRepeatBadgePresence = rememberQueueRepeatBadgePresence(queueOpen, repeatMode, shuffleEnabled)
-    val queueAutoplayBadgePresence = rememberQueueAutoplayBadgePresence(queueOpen, autoplayEnabled)
-    val playerActions: @Composable () -> Unit = {
-        PlayerActionRow(
-            lyricsOpen = lyricsOpen,
-            queueOpen = queueOpen,
-            repeatMode = repeatMode,
-            shuffleEnabled = shuffleEnabled,
-            autoplayEnabled = autoplayEnabled,
-            queueRepeatBadgePresence = queueRepeatBadgePresence,
-            queueAutoplayBadgePresence = queueAutoplayBadgePresence,
-            onToggleLyrics = toggleLyrics,
-            onToggleQueue = toggleQueue,
-            onOpenOutput = openAudioOutput,
-            onListenTogether = onListenTogether,
-            onOpenListenTogetherMembers = openListenTogetherMembers,
+    val lyricFooter: @Composable () -> Unit = {
+        FreedomLyricPreview(
+            lines = if (syncedLyricsEnabled) lyricsTranslation.displayedLyrics else emptyList(),
+            track = song.videoId, playhead = lyricsPlayhead, playing = isPlaying && position.advancing,
+            onExpand = openLyrics,
         )
-        // Keep the current output caption visible in every state, except on
-        // a phone on its side: its left column is only a phone's width tall,
-        // and the sleeve needs that room more than the caption does. A
-        // tablet's landscape has room for both.
-        if (!yumaImmersive && !(sideways && !fullscreenInPlace)) {
-            Spacer(Modifier.height(18.dp))
-            Box(
-                modifier = Modifier.fillMaxWidth().height(20.dp),
-                contentAlignment = Alignment.TopCenter,
-            ) {
-                OutputCaption(
-                    accountName = accountName,
-                    onOpenOutput = openAudioOutput,
-                    onOpenMembers = openListenTogetherMembers,
-                )
-            }
-        }
     }
 
     // The drawers and dialogs the player raises over itself. Mounted beside
@@ -2047,7 +1985,7 @@ fun NowPlayingScreen(
     // gesture exist to let one tall column be the player, the lyrics and the
     // queue in turn, and in landscape none of them has anything to do — the
     // sleeve never has to get out of anything's way.
-    val landscape = sideways
+    val landscape = sideways && !lyricsOpen
     // Tablet-sized players use the full-cover blur in all three states, and so
     // does the phone under the simple theme — see the backdrop.
     val tabletArtworkBackdrop = tabletSizedPlayer(windowWidth)
@@ -2595,7 +2533,7 @@ fun NowPlayingScreen(
                             )
                         }
                     },
-                    actions = playerActions,
+                actions = {},
                     mainPane = { compact ->
                         LandscapeMainPane(
                             compact = compact,
@@ -2615,22 +2553,7 @@ fun NowPlayingScreen(
                                     iconSize = 25.dp,
                                 )
                             },
-                            lyricStrip = if (syncedLyricsEnabled && !hideLyricsPreview) {
-                                {
-                                    CurrentLyricStrip(
-                                        lines = lyricsTranslation.displayedLyrics,
-                                        trackKey = song.videoId,
-                                        playhead = lyricsPlayhead,
-                                        isPlaying = isPlaying && position.advancing,
-                                        durationMs = durationMs,
-                                        lyricsUnavailable = lyricsUnavailable,
-                                        loadingText = lyricsLoadingText,
-                                        onClick = openLyrics,
-                                    )
-                                }
-                            } else {
-                                null
-                            },
+                        lyricStrip = null,
                             scrubber = {
                                 PlayerScrubber(
                                     shown = shown,
@@ -2665,17 +2588,7 @@ fun NowPlayingScreen(
                         compact = compact,
                     )
                             },
-                            volume = if (hideVolumeBar) {
-                                null
-                            } else {
-                                {
-                                    VolumeRow(
-                                        value = { volume.level.value },
-                                        onValueChange = onVolumeChange,
-                                        onValueChangeFinished = onVolumeChangeFinished,
-                                    )
-                                }
-                            },
+                        volume = lyricFooter,
                         )
                     },
                     lyricsPane = {
@@ -4390,7 +4303,7 @@ fun NowPlayingScreen(
                                         onSeekToLine = seekToLyric,
                                         controlsOpen = lyricsControlsOpen,
                                         onRevealControls = { lyricsControlsOpen = true },
-                                        onHideControls = { if (!yumaImmersive) lyricsControlsOpen = false },
+                                        onHideControls = { lyricsControlsOpen = false },
                                         translationProgress = particleProgress,
                                         onScrollingChange = { lyricsScrolling = it },
                                         canPick = lyricsShareEnabled,
@@ -4547,7 +4460,7 @@ fun NowPlayingScreen(
                         }
                     }
 
-                    // ---- Bottom: lyric strip, scrubber, transport, volume, toggles ----
+            // The only content below playback is the current lyric.
                     // One block, measured at its natural height and pinned to the foot
                     // of the player. Whatever is left over above it is the artwork's,
                     // which is what keeps this row of controls in the same place on
@@ -4586,69 +4499,10 @@ fun NowPlayingScreen(
                             .fillMaxWidth(),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
-                    // Current lyric, one line, directly above the scrubber. It stays in
-                    // the layout — and stays fully visible — whether or not the queue
-                    // is open: dropping it would shorten this block and the controls
-                    // under it would jump the moment the queue started sliding in, and
-                    // fading it away behind the queue left this the one place in the
-                    // player where the current line simply vanished.
-                    //
-                    // Switched off in Settings it goes entirely, rather than sitting
-                    // there saying no lyrics were found: none were looked for. It is
-                    // accompanied by a dedicated lyrics button in the bottom row. The
-                    // settings switch counts synced lyrics being off as hidden too,
-                    // so the slot collapses in either case and the scrubber sits where
-                    // the line was; opening the lyrics panel grows the deck back to
-                    // make room for the source label.
-                    // One fixed slot for whichever line fills it. They were each
-                    // left to their own height — the sung line a 20sp box, the
-                    // loading, "not available", status and blank lines titleMedium's
-                    // 24sp, taller again in Devanagari or Thai — so every track change
-                    // (sung line → loading line) grew the deck and shrank the sleeve.
-                    val lyricsPreviewHidden = lyrics.isNullOrEmpty() || hideLyricsPreview || !syncedLyricsEnabled
-                    // Animated, so opening the lyrics panel eases the controls down
-                    // to make room for the source label rather than snapping them.
-                    val lyricSlot by animateDpAsState(
-                        targetValue = if (lyricsPreviewHidden && !lyricsOpen) 0.dp else lyricSlotHeight,
-                        label = "lyricSlot",
-                    )
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            // When there is no preview to show, collapse the slot
-                            // rather than leave an empty gap where the line would be.
-                            .height(lyricSlot)
-                            // Clipped only mid-animation: at rest the lines sit 6dp
-                            // low and are meant to overhang the slot.
-                            .then(if (lyricSlot < lyricSlotHeight) Modifier.clipToBounds() else Modifier),
-                        contentAlignment = Alignment.CenterStart,
-                    ) {
-                    if (!lyricsOpen && !lyricsPreviewHidden) {
-                        CurrentLyricStrip(
-                            lines = lyricsTranslation.displayedLyrics,
-                            trackKey = song.videoId,
-                            playhead = lyricsPlayhead,
-                            isPlaying = isPlaying && position.advancing,
-                            durationMs = durationMs,
-                            lyricsUnavailable = lyricsUnavailable,
-                            loadingText = lyricsLoadingText,
-                            // Still visible over the queue, so still a valid way in:
-                            // opens the same full lyrics panel it always has, closing
-                            // the queue behind it the same way the "Up next" glyph
-                            // closes lyrics behind the queue.
-                            onClick = openLyrics,
-                        )
-                    }
                     if (lyricsOpen) {
-                        LyricsStatusWithChange(
-                            status = lyricsTranslation.status,
+                        LyricsStatusWithChange(status = lyricsTranslation.status,
                             onStatusClick = { showLyricsProviders = true },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .offset(y = 6.dp)
-                                .padding(vertical = 4.dp),
-                        )
-                    }
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp))
                     }
                     val transitionWindow by PlayerSettings.smartTransitionWindow.collectAsStateWithLifecycle()
                     PlayerScrubber(
@@ -4688,42 +4542,12 @@ fun NowPlayingScreen(
                         compact = lyricsOpen, lyrics = lyricsOpen, glass = yumaGlass,
                     )
                     }
-                    if (lyricsOpen) {
-                        transport()
-                    } else if (!hideVolumeBar) {
-                        // The transport rides midway between the two blocks it
-                        // separates: the scrubber above it, and the volume bar and
-                        // toggle row below, which sit close enough together to read
-                        // as one. Both of its own gaps take half the spread, so on a
-                        // tall screen it holds the centre rather than drifting up
-                        // under the seek bar.
-                        Spacer(Modifier.height(8.dp + controlSpread / 2))
-                        transport()
-                        Spacer(Modifier.height(12.dp + controlSpread / 2))
-                        VolumeRow(
-                            value = { volume.level.value },
-                            onValueChange = onVolumeChange,
-                            onValueChangeFinished = onVolumeChangeFinished,
-                        )
-                        // The volume slider already has 13dp below its drawn track.
-                        // Balance that invisible inset with the caption gap below the icons.
-                        Spacer(Modifier.height(6.dp))
-                    } else {
-                        // No volume bar: the transport centres itself in the whole run
-                        // between the scrubber and the bottom row instead. The run is
-                        // exactly as tall as with the bar, so the half-player's height
-                        // never depends on the setting — only where the transport sits.
-                        // The scrubber draws its times 9dp above their slot, which
-                        // leaves that much more visible room above; half of it moves
-                        // from the top gap to the bottom one.
-                        val run = 32.dp + controlSpread / 2
-                        val lift = SCRUBBER_LABEL_LIFT / 2
-                        Spacer(Modifier.height(run / 2 - lift))
-                        transport()
-                        Spacer(Modifier.height(run / 2 + lift))
+                    if (!lyricsOpen) Spacer(Modifier.height(8.dp + controlSpread / 2))
+                    transport()
+                    if (!lyricsOpen) {
+                        Spacer(Modifier.height(10.dp))
+                        lyricFooter()
                     }
-
-                    if (!lyricsOpen) playerActions()
                     Spacer(Modifier.height(18.dp))
                     }
                     }

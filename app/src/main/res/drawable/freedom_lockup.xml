@@ -1,0 +1,7 @@
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:width="288dp" android:height="288dp" android:gravity="center" android:drawable="@android:color/transparent"/>
+    <item android:width="96dp" android:height="96dp" android:bottom="38dp"
+        android:gravity="center" android:drawable="@drawable/freedom_launcher"/>
+    <item android:width="146dp" android:height="20dp" android:top="100dp"
+        android:gravity="center" android:drawable="@drawable/freedom_wordmark"/>
+</layer-list>

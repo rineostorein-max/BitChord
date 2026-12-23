@@ -1,6 +1,5 @@
 package com.music.bitchord
 
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.layout.*
@@ -13,7 +12,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -50,11 +48,15 @@ internal fun FreedomLaunch(show: Boolean, content: @Composable () -> Unit) {
                     } while (event.changes.any { it.pressed })
                 }
             }, contentAlignment = Alignment.Center) {
-                Image(painterResource(R.drawable.freedom_launcher), null,
-                    Modifier.size(104.dp).clip(RoundedCornerShape(26.dp)))
-                Text(stringResource(R.string.app_name), modifier = Modifier.offset(y = 87.dp),
-                    color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.Bold,
-                    maxLines = 1)
+                androidx.compose.ui.viewinterop.AndroidView(
+                    factory = { context ->
+                        android.widget.ImageView(context).apply {
+                            setImageResource(R.drawable.freedom_lockup)
+                            contentDescription = context.getString(R.string.app_name)
+                        }
+                    },
+                    modifier = Modifier.size(288.dp),
+                )
             }
         }
     }

@@ -1630,7 +1630,7 @@ fun SettingsScreen(
         }
 
 
-        if (shows(SettingsCategory.YOUR_DATA)) SearchableSettingsGroup(search, header = stringResource(R.string.your_data)) {
+        if (section == null || section == SettingsCategory.YOUR_DATA) SearchableSettingsGroup(search, header = stringResource(R.string.replay)) {
             val replayTitle = stringResource(R.string.replay)
             row(replayTitle, "stats", "history", "wrapped") {
                 SettingsRow(
@@ -2927,7 +2927,7 @@ enum class SettingsCategory(@param:StringRes val title: Int) {
     LOCAL_MUSIC(R.string.local_music),
     STORAGE(R.string.storage),
     NETWORK(R.string.network),
-    YOUR_DATA(R.string.your_data),
+    YOUR_DATA(R.string.replay),
     MISCELLANEOUS(R.string.miscellaneous),
     LANGUAGE(R.string.language),
     ;
@@ -2962,7 +2962,7 @@ enum class SettingsChoiceKind(@param:StringRes val title: Int) {
 @Composable
 private fun SettingsCategoryList(onOpen: (SettingsCategory) -> Unit) {
     SettingsGroup {
-        SettingsCategory.entries.filterNot { it == SettingsCategory.NETWORK || it == SettingsCategory.PERFORMANCE }.forEachIndexed { index, category ->
+        SettingsCategory.entries.filterNot { it == SettingsCategory.NETWORK || it == SettingsCategory.PERFORMANCE || it == SettingsCategory.YOUR_DATA }.forEachIndexed { index, category ->
             if (index > 0) RowDivider()
             SettingsRow(
                 icon = category.icon,

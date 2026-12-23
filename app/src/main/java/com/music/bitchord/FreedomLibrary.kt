@@ -1,5 +1,11 @@
 package com.music.bitchord
 
+import com.music.bitchord.ui.components.LocalAppBackdrop
+import com.music.bitchord.ui.components.LocalLiquidGlassEnabled
+import com.music.bitchord.ui.components.isGlassSupported
+import com.music.bitchord.ui.components.liquidGlass
+import com.music.bitchord.ui.components.backdrop.backdrops.rememberLayerBackdrop
+import com.music.bitchord.ui.components.backdrop.backdrops.layerBackdrop
 import android.content.Context
 import android.content.Intent
 import android.net.ConnectivityManager
@@ -73,7 +79,8 @@ internal fun rememberFreedomSuggestions(feed: UiState<List<HomeShelf>>, current:
     val profile by produceState<com.music.bitchord.data.stats.ReplaySummary?>(null, current, shelves.firstOrNull()?.title) {
         value = runCatching {
             ListeningStats.summary(ReplayPeriod.THIS_WEEK).takeIf { it.songs.isNotEmpty() }
-                ?: ListeningStats.summary(ReplayPeriod.THIS_MONTH)
+                ?: ListeningStats.summary(ReplayPeriod.THIS_MONTH).takeIf { it.songs.isNotEmpty() }
+                ?: ListeningStats.summary(ReplayPeriod.ALL_TIME)
         }.getOrNull()
     }
     val taste = profile ?: return emptyList()
@@ -82,9 +89,16 @@ internal fun rememberFreedomSuggestions(feed: UiState<List<HomeShelf>>, current:
             val played = taste.songs.associate { it.song.videoId to (it.plays * 2.0 + it.ms / 60000.0) }
             val performers = taste.artists.take(15).map { it.title.lowercase() }.filter { it.length > 1 }
             val genres = taste.genres.take(6).map { it.title.lowercase() }.filter { it.isNotBlank() }
-            val categories = listOf("malayalam","tamil","hindi","telugu","kannada","punjabi","k-pop","rap","hip hop","classical","rock","pop","lofi","devotional","romantic","folk","jazz","dance","acoustic","indie")
+            val categories = listOf("malayalam","tamil","hindi","telugu","kannada","punjabi","k-pop","rap","hip hop","classical","rock","pop","lofi","devotional","romantic","folk","jazz","dance","acoustic","indie","മലയാളം","remix","melody","love","sad","chill","party","workout","sufi","ghazal","instrumental","electronic")
+            val bySong = shelves.flatMap { shelf -> shelf.items.mapNotNull { song ->
+                song.videoId?.let { it to shelf.title.lowercase() }
+            } }.groupBy({ it.first }, { it.second })
+            fun categoryText(text: String) = if (text.any { it.code in 0x0D00..0x0D7F }) text + " malayalam" else text
             val affinity = categories.associateWith { tag ->
-                taste.songs.filter { (it.song.title + " " + it.song.albumName.orEmpty()).contains(tag,true) }
+                taste.songs.filter {
+                    categoryText(it.song.title + " " + it.song.albumName.orEmpty() + " " +
+                        bySong[it.song.videoId].orEmpty().joinToString(" ")).contains(tag, true)
+                }
                     .sumOf { played[it.song.videoId] ?: 0.0 }
             }
             shelves.flatMap { shelf ->
@@ -93,7 +107,7 @@ internal fun rememberFreedomSuggestions(feed: UiState<List<HomeShelf>>, current:
                 shelf.items.mapNotNull { item ->
                     val id = item.videoId ?: return@mapNotNull null
                     if (id.isBlank() || id == current) return@mapNotNull null
-                    val label = caption + " " + item.title.lowercase() + " " + item.subtitle.lowercase()
+                    val label = categoryText(caption + " " + item.title.lowercase() + " " + item.subtitle.lowercase())
                     val genre = genres.indexOfFirst { label.contains(it) }
                     val artist = performers.indexOfFirst { item.subtitle.contains(it, true) }
                     val score = overlap.coerceAtMost(30.0) + (if (genre >= 0) 42 - genre * 4 else 0) +
@@ -191,9 +205,12 @@ private fun PlaylistEditor(row: LibraryRow?, initial: String?, cancel: () -> Uni
         dismissButton = { TextButton(onClick = cancel) { Text("Cancel") } })
 }
 
+@Composable
 private fun Modifier.libraryGlass(radius: Int, bright: Boolean = false): Modifier {
     val shape = RoundedCornerShape(radius.dp)
-    return clip(shape).background(Brush.linearGradient(listOf(
+    val surface = if (bright && LocalLiquidGlassEnabled.current && isGlassSupported())
+        liquidGlass(shape, surfaceTint = Color(0x44182131)) else this
+    return surface.clip(shape).background(Brush.linearGradient(listOf(
         Color.White.copy(alpha = if (bright) 0.20f else 0.10f),
         Color(0xFFB4CDFF).copy(alpha = if (bright) 0.09f else 0.04f),
         Color.White.copy(alpha = 0.025f))))
@@ -236,9 +253,13 @@ internal fun FreedomLibrary(state: LazyListState, padding: PaddingValues, open: 
         FreedomTracks(section, padding, close, play, menu)
         return
     }
-    LazyColumn(state = state, modifier = Modifier.fillMaxSize().background(Brush.verticalGradient(
-        listOf(Color(0xFF131722), Color(0xFF050608), Color.Black))),
-        contentPadding = PaddingValues(top = padding.calculateTopPadding(), bottom = padding.calculateBottomPadding())) {
+    val libraryBackdrop = rememberLayerBackdrop()
+    Box(Modifier.fillMaxSize()) {
+        Box(Modifier.matchParentSize().layerBackdrop(libraryBackdrop).background(Brush.linearGradient(
+            listOf(Color(0xFF202638), Color(0xFF080A10), Color.Black))))
+        CompositionLocalProvider(LocalAppBackdrop provides libraryBackdrop) {
+    LazyColumn(state = state, modifier = Modifier.fillMaxSize().statusBarsPadding(),
+        contentPadding = PaddingValues(bottom = padding.calculateBottomPadding())) {
         item {
             Row(Modifier.fillMaxWidth().padding(bottom = 18.dp).libraryGlass(0,true).padding(vertical = 14.dp),
                 horizontalArrangement = Arrangement.Center) {
@@ -276,6 +297,8 @@ internal fun FreedomLibrary(state: LazyListState, padding: PaddingValues, open: 
                     }
                 }
             }
+        }
+    }
         }
     }
     editor?.let { id ->
