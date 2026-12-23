@@ -199,7 +199,7 @@ private fun voiceStyle(
     text: String,
     alignEnd: Boolean,
     laneLocked: Boolean,
-): TextStyle = base.copy(
+): TextStyle = base.forMalayalam(text).copy(
     textAlign = if (alignsRight(text, alignEnd, laneLocked)) TextAlign.Right else TextAlign.Left,
     textDirection = if (isRtl(text)) androidx.compose.ui.text.style.TextDirection.Rtl else androidx.compose.ui.text.style.TextDirection.Ltr,
 )
@@ -490,7 +490,7 @@ private class ScrollRun(val id: Int, val delta: Float, val durationMs: Int) {
  * nor the drift is what you want to be reading against.
  */
 private fun scrollLead(lines: List<LyricLine>, positionMs: Long): Long {
-    val current = lines.indexOfLast { it.timeMs <= positionMs }
+    val current = findActiveYumaLineIndex(lines, positionMs)
     // Before the first line's own timestamp there is no current line to
     // measure a run-up from. [indexOfLast] answers -1 there, and the guard
     // below does not catch it: `current + 1` is 0, which is a perfectly real
@@ -615,7 +615,7 @@ internal fun CurrentLyricStrip(
     if (isSynced) {
         val clock = rememberLyricClock(trackKey, playhead, isPlaying)
         val index by remember(lines) {
-            derivedStateOf { lines.indexOfLast { it.timeMs <= clock.longValue } }
+            derivedStateOf { findActiveYumaLineIndex(lines, clock.longValue) }
         }
         val current = lines.getOrNull(index)
         val instrumental = current == null || current.isGap
@@ -889,7 +889,7 @@ private fun SweptLyricLine(
     // and the slider it has nothing to rise away from and reads as the strip
     // itself twitching.
     val riseAgainst: (Modifier) -> Modifier = { inner ->
-        if (!rise) {
+        if (!rise || line.text.hasMalayalam()) {
             inner
         } else {
             Modifier
@@ -930,7 +930,7 @@ private fun SweptLyricLine(
 
     val right = alignsRight(line.text, alignEnd, laneLocked)
     Box(
-        modifier.lyricParticles(layout, translationProgress, glowRoom),
+        if (line.text.hasMalayalam()) modifier else modifier.lyricParticles(layout, translationProgress, glowRoom),
         contentAlignment = if (right) AbsoluteAlignment.TopRight else AbsoluteAlignment.TopLeft,
     ) {
         Text(
@@ -2635,7 +2635,7 @@ private fun PanelVoice(
             glowAlpha = glowAlpha,
             glowRoom = room,
             feather = isActive,
-            rise = rise,
+            rise = rise && !line.text.hasMalayalam(),
             alignEnd = alignEnd,
             laneLocked = laneLocked,
             translationProgress = translationProgress,
@@ -2661,7 +2661,7 @@ private fun PanelVoice(
             feather = isActive,
             rise = rise,
             alignEnd = alignEnd,
-            laneLocked = laneLocked,
+            rise = rise && !line.text.hasMalayalam(),
             translationProgress = translationProgress,
             color = Color.White,
         )
@@ -2685,7 +2685,7 @@ private fun PanelVoice(
             style = lyricStyle,
             color = Color.White.copy(alpha = lit),
             onTextLayout = { layout = it },
-            modifier = modifier.lyricParticles(layout, translationProgress, room).padding(room),
+            modifier = (if (line.text.hasMalayalam()) modifier else modifier.lyricParticles(layout, translationProgress, room)).padding(room),
         )
     }
 }
@@ -2806,7 +2806,7 @@ private fun LyricLine.withoutBracketPunctuation(): LyricLine = copy(
 private fun String.stripParens(): String = replace("(", "").replace(")", "").trim()
 
 /** The strip's fixed line box — about what Latin type at 16sp makes of itself. */
-private val STRIP_LINE_HEIGHT = 20.sp
+private val STRIP_LINE_HEIGHT = 23.sp
 
 /** How much of a line's own length it spends fading out at the end, clamped to this range. */
 private const val LYRIC_FADE_FRACTION = 0.28f
@@ -2956,7 +2956,7 @@ private fun CurrentLyricLine(
     val clock = rememberLyricClock(trackKey, playhead, isPlaying)
 
     val index by remember(lines) {
-        derivedStateOf { lines.indexOfLast { it.timeMs <= clock.longValue } }
+        derivedStateOf { findActiveYumaLineIndex(lines, clock.longValue) }
     }
     val current = lines.getOrNull(index)
     // Before the first line, and through instrumental breaks, show the note.
@@ -3056,7 +3056,7 @@ private fun CurrentLyricLine(
                 val fade = ((end - start) * LYRIC_FADE_FRACTION)
                     .coerceIn(LYRIC_FADE_MIN_MS, LYRIC_FADE_MAX_MS)
                 val remaining = (end - clock.longValue).toFloat()
-                0.78f * (remaining / fade).coerceIn(0f, 1f)
+                    (if (lineText.hasMalayalam()) 1f else 0.78f) * (remaining / fade).coerceIn(0f, 1f)
             }
             val fading = if (!itemInstrumental && swept != null && itemIndex == index && glow > 0.01f) {
                 Modifier.alphaLayerWithOutset(alpha = lineAlpha, outset = GLOW_ROOM)
@@ -3430,5 +3430,44 @@ internal fun rememberLyricsTranslation(
         status = status,
         toggleTranslation = toggleTranslation,
         toggleRomanization = toggleRomanization,
+    )
+}
+
+
+// YumaPlayer (2026), MuwMix, GPL-3.0. PlayerInlineLyricsStrip adapted to LyricLine.
+private fun findActiveYumaLineIndex(
+    lines: List<LyricLine>,
+    positionMs: Long,
+): Int {
+    if (lines.isEmpty()) return -1
+    var low = 0
+    var high = lines.lastIndex
+    var result = -1
+    while (low <= high) {
+        val mid = (low + high) ushr 1
+        if (lines[mid].timeMs <= positionMs) {
+            result = mid
+            low = mid + 1
+        } else {
+            high = mid - 1
+        }
+    }
+    return result
+}
+
+private fun String.hasMalayalam() = any { it in '\u0D00'..'\u0D7F' }
+
+// Keep conjuncts and vowel signs on the same baseline. Android selects its Indic fallback.
+private fun TextStyle.forMalayalam(text: String): TextStyle {
+    if (!text.hasMalayalam()) return this
+    val large = fontSize.value >= 28f
+    val size = if (large) 27.sp else if (fontSize.value > 16f) 16.sp else fontSize
+    return copy(
+        fontFamily = FontFamily.Default,
+        fontWeight = if (large) FontWeight.Bold else FontWeight.Medium,
+        fontSize = size,
+        letterSpacing = 0.sp,
+        lineHeight = if (large) 43.sp else if (size.value <= 16f) 24.sp else lineHeight,
+        lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None),
     )
 }

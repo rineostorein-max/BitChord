@@ -994,6 +994,7 @@ fun NowPlayingScreen(
     // every surface below reads the same value rather than each triggering
     // its own extraction.
     val remoteArt = rememberRemoteArtworkUrl(song)
+    val yumaPalette = rememberArtworkColors(remoteArt)
     // This is produced by the palette's existing 128 px decode and cache. It
     // samples the upper band rather than the whole sleeve because that is what
     // lies beneath the status bar when the player expands to full bleed.
@@ -1047,7 +1048,7 @@ fun NowPlayingScreen(
     // The lyric slot above the scrubber: the tallest line it holds — titleMedium's
     // own line box — and the 4dp each of them is padded by above and below.
     val lyricSlotHeight = with(density) {
-        MaterialTheme.typography.titleMedium.lineHeight.takeIf { it.isSpecified }?.toDp() ?: 24.dp
+        (MaterialTheme.typography.titleMedium.lineHeight.takeIf { it.isSpecified }?.toDp() ?: 24.dp).coerceAtLeast(25.sp.toDp())
     } + 8.dp
     val hideSongStatus by PlayerSettings.hideSongStatus.collectAsStateWithLifecycle()
 
@@ -2646,18 +2647,17 @@ fun NowPlayingScreen(
                                 }
                             },
                             transport = {
-                                TransportRow(
-                                    isPlaying = isPlaying,
-                                    isLoading = isLoading || audioVersionSwitching,
-                                    previousEnabled = !controlsLocked &&
-                                        (hasPrevious || pastRestartPoint),
-                                    nextEnabled = !controlsLocked && hasNext,
-                                    onPrevious = onPrevious,
-                                    onPlayPause = onPlayPause,
-                                    onNext = onNext,
-                                    compact = compact,
-                                    animationsActive = !panelOpen,
-                                )
+                    YumaTransport(
+                        isPlaying = isPlaying,
+                        isLoading = isLoading || audioVersionSwitching,
+                        previousEnabled = !controlsLocked && (hasPrevious || pastRestartPoint),
+                        nextEnabled = !controlsLocked && hasNext,
+                        onPrevious = onPrevious, onPlayPause = onPlayPause, onNext = onNext,
+                        shuffleEnabled = shuffleEnabled, repeatMode = repeatMode,
+                        onToggleShuffle = onToggleShuffle, onCycleRepeat = onCycleRepeat,
+                        locked = controlsLocked, palette = yumaPalette,
+                        compact = compact,
+                    )
                             },
                             volume = if (hideVolumeBar) {
                                 null
@@ -3179,6 +3179,8 @@ fun NowPlayingScreen(
                     )
                 }
 
+            // YumaPlayer album glow stays behind the artwork and the interactive deck.
+            YumaBackdrop(yumaPalette, lyricsOpen || queueOpen, videoMode || heroMode || spotifyCanvasPresentation)
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
@@ -3708,7 +3710,7 @@ fun NowPlayingScreen(
                         // it docks.
                         fun sleeveShown(): Float = bannerShown() * dockT()
                         fun sleeveCorner(): Dp {
-                            val corner = 8.dp * (1f - sleeveShown())
+                            val corner = 24.dp * (1f - sleeveShown())
                             val t = dockT()
                             return if (dock == null || t >= 1f) corner else lerp(dock.miniArtCorner(), corner, t)
                         }
@@ -4269,12 +4271,12 @@ fun NowPlayingScreen(
                                     // Stagger each block's artist only if its own title crawls.
                                     var titleOverflowing by remember { mutableStateOf(false) }
                                     val scrolling = scrolls()
-                                    val artistColor = chromeWhite(0.55f)
+                                    val artistColor = chromeWhite(0.74f)
                                     Column {
                                         MarqueeText(
                                             text = song.title,
                                             style = MaterialTheme.typography.titleLarge.copy(
-                                                fontSize = 20.sp,
+                                    fontSize = 22.sp, fontWeight = FontWeight.Bold,
                                             ),
                                             color = Color.White,
                                             enabled = scrolling,
@@ -4297,7 +4299,7 @@ fun NowPlayingScreen(
                                             },
                                             style = MaterialTheme.typography.titleLarge.copy(
                                                 fontWeight = FontWeight.W500,
-                                                fontSize = 20.sp,
+                                                fontSize = 16.sp,
                                             ),
                                             color = artistColor,
                                             enabled = scrolling,
@@ -4703,20 +4705,16 @@ fun NowPlayingScreen(
                     }
 
                     val transport: @Composable () -> Unit = {
-                        TransportRow(
-                            isPlaying = isPlaying,
-                            isLoading = isLoading || audioVersionSwitching,
-                            previousEnabled = !controlsLocked &&
-                                (hasPrevious || pastRestartPoint),
-                            nextEnabled = !controlsLocked && hasNext,
-                            onPrevious = onPrevious,
-                            onPlayPause = onPlayPause,
-                            onNext = onNext,
-                            animationsActive = !lyricPicker.picking &&
-                                (!lyricsOpen || lyricsControlsOpen) &&
-                                (!queueOpen || queueControlsOpen) &&
-                                (!spotifyCanvasPresentation || spotifyCanvasControlsOpen || mixing),
-                        )
+                    YumaTransport(
+                        isPlaying = isPlaying,
+                        isLoading = isLoading || audioVersionSwitching,
+                        previousEnabled = !controlsLocked && (hasPrevious || pastRestartPoint),
+                        nextEnabled = !controlsLocked && hasNext,
+                        onPrevious = onPrevious, onPlayPause = onPlayPause, onNext = onNext,
+                        shuffleEnabled = shuffleEnabled, repeatMode = repeatMode,
+                        onToggleShuffle = onToggleShuffle, onCycleRepeat = onCycleRepeat,
+                        locked = controlsLocked, palette = yumaPalette,
+                    )
                     }
                     if (!hideVolumeBar) {
                         // The transport rides midway between the two blocks it

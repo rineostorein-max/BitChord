@@ -675,6 +675,11 @@ internal fun InlineQueue(
     }
     Column(modifier.fillMaxWidth()) {
         playbackControls?.invoke()
+        if (!selectionState.active && !presentationPending) {
+            nowPlaying?.let { current ->
+                YumaCurrentTrack(current.song) { onSongMenu(current.timelineIndex, current.song) }
+            }
+        }
         QueueSelectionHeading(!useSourceHeaders, selection, selectionState, allTracks, controlsLocked, reduceAnimation)
         Box(
             modifier = Modifier
@@ -1501,9 +1506,9 @@ private fun InlineQueueRow(
             Icon(
                 Icons.Rounded.DragHandle,
                 contentDescription = stringResource(Res.string.drag_to_reorder),
-                tint = Color.White.copy(alpha = 0.4f),
+                tint = Color.White.copy(alpha = 0.7f),
                 modifier = Modifier
-                    .size(20.dp)
+                    .size(28.dp)
                     .alpha(if (controlsVisible) 1f else 0f)
                     .then(if (controlsVisible) Modifier else Modifier.clearAndSetSemantics {})
                     .offset(x = if (ltr) 4.dp else (-4).dp)
@@ -1528,8 +1533,8 @@ private fun InlineQueueRow(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(8.dp))
-            .background(if (lifted || selectionChecked == true) Color.White.copy(alpha = 0.06f) else Color.Transparent)
+            .clip(RoundedCornerShape(14.dp))
+            .background(if (lifted || selectionChecked == true) Color.White.copy(alpha = 0.16f) else Color.Transparent)
             // Disabled rather than ignored: a tap that ripples and then does
             // nothing reads as the app having missed it.
             .then(
@@ -1555,9 +1560,9 @@ private fun InlineQueueRow(
             contentDescription = null,
             contentScale = ContentScale.Crop,
             modifier = Modifier
-                .trackArtSize(44.dp, song.isVideo)
-                .clip(RoundedCornerShape(6.dp))
-                .thumbnailBorder(RoundedCornerShape(6.dp))
+                .trackArtSize(48.dp, song.isVideo)
+                .clip(RoundedCornerShape(10.dp))
+                .thumbnailBorder(RoundedCornerShape(10.dp))
                 .background(Color.White.copy(alpha = 0.08f)),
         )
         Spacer(Modifier.width(12.dp))
@@ -1570,7 +1575,7 @@ private fun InlineQueueRow(
             Text(
                 text = song.artist,
                 style = MaterialTheme.typography.bodyMedium,
-                color = Color.White.copy(alpha = 0.55f),
+                color = Color.White.copy(alpha = 0.72f),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
