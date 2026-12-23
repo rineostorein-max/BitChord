@@ -1321,6 +1321,7 @@ private fun BitChordApp(
     val refreshing by viewModel.refreshing.collectAsStateWithLifecycle()
     val freedomOnline = rememberFreedomNetwork()
     var lostNetwork by remember { mutableStateOf(!freedomOnline) }
+    val keyboardOnDisconnect = LocalSoftwareKeyboardController.current
     LaunchedEffect(freedomOnline, selectedTab) {
         if (!freedomOnline) {
             if (!lostNetwork || selectedTab == TAB_SEARCH || selectedTab == TAB_EXPLORE) {
@@ -1329,6 +1330,7 @@ private fun BitChordApp(
                 viewModel.closeMoodGenre()
                 viewModel.selectHomeChip(null)
                 searchFocusRequested = false
+                keyboardOnDisconnect?.hide()
                 selectedTab = TAB_HOME
             }
             lostNetwork = true

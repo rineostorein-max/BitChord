@@ -1317,7 +1317,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.fridayFeed(
 ) {
     val matches = tracks.playingItemMatcher(current)
     if (tracks.isNotEmpty()) {
-        val featured = 7
+        val featured = if (suggestions.isEmpty()) 7 else (suggestions.size / 3).coerceIn(1, 7)
         val hero = tracks.take(featured)
         item(key = "friday-feature") {
             FeaturePager(hero, matches, playing, open, hold)

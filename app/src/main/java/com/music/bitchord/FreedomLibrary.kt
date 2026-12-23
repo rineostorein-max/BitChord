@@ -58,19 +58,38 @@ private val ice = Color(0xFFAEC9FF)
 internal fun rememberFreedomNetwork(): Boolean {
     val context = LocalContext.current.applicationContext
     val cm = remember(context) { context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager }
-    fun online(): Boolean = cm.getNetworkCapabilities(cm.activeNetwork)?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
+    fun usable(caps: NetworkCapabilities?) = caps != null &&
+        caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+        caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+    fun online() = usable(cm.getNetworkCapabilities(cm.activeNetwork))
     var connected by remember(cm) { mutableStateOf(online()) }
+    val scope = rememberCoroutineScope()
     DisposableEffect(cm) {
         val observer = object : ConnectivityManager.NetworkCallback() {
-            override fun onAvailable(network: Network) { connected = online() }
-            override fun onLost(network: Network) { connected = online() }
+            private var active: Network? = cm.activeNetwork
+            override fun onAvailable(network: Network) { active = network }
+            override fun onLost(network: Network) {
+                if (active == null || active == network) {
+                    active = null
+                    scope.launch { connected = false }
+                }
+            }
             override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
-                connected = online()
+                if (active == network) scope.launch { connected = usable(caps) }
             }
         }
         cm.registerDefaultNetworkCallback(observer)
-        connected = online()
         onDispose { cm.unregisterNetworkCallback(observer) }
+    }
+    // Reconcile missed or delayed callbacks while the activity is visible.
+    val foreground = com.music.bitchord.ui.rememberIsForeground()
+    LaunchedEffect(cm, foreground) {
+        if (foreground) {
+            while (true) {
+                connected = online()
+                kotlinx.coroutines.delay(1500L)
+            }
+        }
     }
     return connected
 }
