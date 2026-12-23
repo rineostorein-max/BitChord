@@ -65,20 +65,41 @@ jobs:
                       break
               shell('input','tap',x,y)
               return dump()
+          def names(nodes):return [n.get('text') or n.get('content-desc') for n in nodes]
           nodes=dump()
-          nodes=tap(nodes,'Library',540,2150)
-          if any(n.get('text')=='Create playlist' for n in nodes):
-              nodes=tap(nodes,'Create playlist',800,500)
-              shell('input','text','FreedomTest')
-              nodes=tap(dump(),'Save',810,1500)
-              nodes=tap(nodes,'Playlist menu',970,810)
-              shell('input','keyevent',4)
+          if 'Quick picks' in names(nodes):
+              title=names(nodes)[names(nodes).index('Quick picks')+1]
+              nodes=tap(nodes,title,310,1280)
+              time.sleep(4)
               nodes=dump()
-          nodes=tap(nodes,'Settings',935,2150)
-          shell('input','swipe',500,1840,500,490,520)
-          nodes=dump()
-          nodes=tap(nodes,'Miscellaneous',520,1150)
-          shell('input','swipe',500,1850,500,300,420)
+              if 'Now Playing' not in names(nodes):
+                  print('PLAYER',[(n.get('text') or n.get('content-desc'),n.get('bounds')) for n in nodes[-25:]])
+                  nodes=tap(nodes,title,280,1930)
+              if 'Now Playing' in names(nodes):
+                  print('FOOTER',[(n.get('text') or n.get('content-desc'),n.get('bounds')) for n in nodes[-12:]])
+                  nodes=tap(nodes,'More',980,143)
+                  if 'Liked Songs' in names(nodes):
+                      nodes=tap(nodes,'Liked Songs',440,1040)
+                      nodes=tap(nodes,'Add to Playlist',490,1120)
+                      if 'Create playlist' in names(nodes):
+                          nodes=tap(nodes,'Create playlist',530,1080)
+                          shell('input','text','PlayerCheck')
+                          nodes=tap(dump(),'Save',810,1500)
+                  for _ in range(4):
+                      if 'Library' in names(nodes):break
+                      shell('input','keyevent',4)
+                      nodes=dump()
+                  nodes=tap(nodes,'Library',540,2150)
+                  nodes=tap(nodes,'Liked songs',805,370)
+                  shell('input','keyevent',4)
+                  nodes=tap(dump(),'Home',160,2130)
+          shell('svc','wifi','disable')
+          shell('svc','data','disable')
+          time.sleep(4)
+          dump()
+          shell('svc','data','enable')
+          shell('svc','wifi','enable')
+          time.sleep(6)
           dump()
           PY
           adb logcat -d -s AndroidRuntime:E | tail -40
