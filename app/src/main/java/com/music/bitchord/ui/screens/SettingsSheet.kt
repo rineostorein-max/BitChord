@@ -487,30 +487,6 @@ fun SettingsScreen(
             )
 
             SearchableSettingsGroup(search) {
-                val accountTitle = stringResource(R.string.account_integrations)
-                // What the row opens is the scrobbling screen, so the services it
-                // signs into are worth typing at this field even though none of
-                // them is named on the row itself.
-                row(accountTitle, "scrobbling", "last.fm", "listenbrainz") {
-                    val avatarUrl = account?.thumbnailUrl?.takeIf { signedIn }
-                    SettingsRow(
-                        icon = SfIcons.Person,
-                        iconContent = avatarUrl?.let { url ->
-                            {
-                                AsyncImage(
-                                    model = url,
-                                    contentDescription = null,
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier.size(ICON_SIZE).clip(CircleShape),
-                                )
-                            }
-                        },
-                        title = accountTitle,
-                        subtitle = account?.email?.takeIf { it.isNotBlank() }
-                            ?: stringResource(if (signedIn) R.string.signed_in else R.string.not_signed_in),
-                        onClick = onAccountScrobbling,
-                    )
-                }
                 // Sits with the account rather than with Playback: a party is up to
                 // five signed-in people, and being signed in is the whole of what
                 // the row needs before it will do anything.
@@ -2083,7 +2059,9 @@ fun SettingsScreen(
                             // central 72 of 108 dp: scaled 1.5× it fills the tile as designed.
                             // Only the default goes through an adaptive mask.
                             val preview = option.previewRes
-                            if (preview == null) {
+                        if (option == AppIcon.Default) {
+                            Icon(SfIcons.MusicNote, contentDescription = null, modifier = Modifier.size(68.dp))
+                        } else if (preview == null) {
                                 AndroidView(
                                     factory = { ctx ->
                                         android.widget.ImageView(ctx).apply { setImageResource(option.iconRes) }
@@ -2143,7 +2121,7 @@ fun SettingsScreen(
         if (section == null && searchQuery.isBlank()) {
         Text(
             text = buildAnnotatedString {
-                append("bitchord $version  ")
+                    append("Freedom Music v$version  ")
                 val linkStyles = TextLinkStyles(
                     style = SpanStyle(
                         color = MaterialTheme.colorScheme.primary,

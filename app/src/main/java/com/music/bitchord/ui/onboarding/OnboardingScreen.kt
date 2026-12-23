@@ -174,14 +174,10 @@ fun OnboardingScreen(
                             if (chosen.isEmpty()) return@next
                             focusManager.clearFocus()
                             onNameChosen(chosen)
-                            if (signedIn) onFinish() else page = PAGE_CONNECT
+                        onFinish()
                         },
                     )
-                    else -> ConnectPage(
-                        onBack = { page = PAGE_NAME },
-                        onSignIn = onSignIn,
-                        onSkip = onFinish,
-                    )
+                    else -> Unit
                 }
             }
         }
@@ -212,20 +208,6 @@ private fun ColumnScope.NamePage(
     // With the keyboard up there is room for the title or the logo, not both;
     // the title is the one that says where you are.
     val keyboardUp = WindowInsets.isImeVisible
-    AnimatedVisibility(
-        visible = !keyboardUp,
-        enter = fadeIn() + expandVertically(),
-        exit = fadeOut() + shrinkVertically(),
-    ) {
-        Column {
-            Spacer(Modifier.height(56.dp))
-            Image(
-                painter = painterResource(Res.drawable.ic_logo),
-                contentDescription = null,
-                modifier = Modifier.size(width = 46.dp, height = 30.dp),
-            )
-        }
-    }
     Spacer(Modifier.height(24.dp))
     Title(stringResource(R.string.onboarding_title))
 

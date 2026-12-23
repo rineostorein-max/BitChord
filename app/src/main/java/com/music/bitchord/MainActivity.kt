@@ -74,7 +74,7 @@ import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.IosShare
 import androidx.compose.material.icons.rounded.MoreHoriz
-import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Sort
 import androidx.compose.material.icons.rounded.Upgrade
 import com.music.bitchord.data.listentogether.ServerConnectionState
@@ -172,7 +172,6 @@ import com.music.bitchord.data.settings.BitPerfectMode
 import com.music.bitchord.ui.AddonBlockedAlert
 import com.music.bitchord.data.settings.LibrarySort
 import com.music.bitchord.data.settings.ThemeMode
-import com.music.bitchord.ui.components.AccountProfileSelector
 import com.music.bitchord.ui.components.DacVolumeHud
 import com.music.bitchord.ui.components.DacVolumeKeys
 import com.music.bitchord.ui.components.LocalPlayingBarsMotion
@@ -306,7 +305,6 @@ import com.music.bitchord.ui.components.ResonanceLoginDialog
 import com.music.bitchord.ui.components.MiniPlayer
 import com.music.bitchord.ui.components.QueueActionNotice
 import com.music.bitchord.ui.components.QueueActionNoticeHost
-import com.music.bitchord.ui.components.TopBarAccountButton
 import com.music.bitchord.ui.screens.SegmentedControl
 import com.music.bitchord.ui.components.SearchField
 import com.music.bitchord.sharedui.resources.Res as SharedRes
@@ -380,7 +378,6 @@ import com.music.bitchord.data.toGroup
 import com.music.bitchord.data.settings.LibraryViewType
 import com.music.bitchord.data.settings.LocalMusicSort
 import com.music.bitchord.ui.screens.HomeScreen
-import com.music.bitchord.ui.screens.MixesScreen
 import com.music.bitchord.ui.screens.LibraryGridPage
 import com.music.bitchord.ui.screens.LibraryScreen
 import com.music.bitchord.ui.screens.MoodGenrePlaylistsScreen
@@ -731,7 +728,6 @@ private fun BitChordApp(
     var showHomeLayoutEditor by remember { mutableStateOf(false) }
     var showAppLanguage by remember { mutableStateOf(false) }
     var showTranslationLanguage by remember { mutableStateOf(false) }
-    var showAccountSelector by remember { mutableStateOf(false) }
     var showListenBrainzLogin by remember { mutableStateOf(false) }
     var showLastfmLogin by remember { mutableStateOf(false) }
     var showResonanceLogin by remember { mutableStateOf(false) }
@@ -1310,11 +1306,9 @@ private fun BitChordApp(
     val libraryShowAllGridState = rememberLazyGridState()
     val moodsGridState = rememberLazyGridState()
     val searchListState = rememberLazyListState()
-    val mixesListState = rememberLazyListState()
     val currentListState = when (selectedTab) {
         TAB_HOME -> homeListState
         TAB_EXPLORE -> if (selectedMoodGenre == null) exploreListState else moodGenreListState
-        TAB_RADIO -> mixesListState
         TAB_LIBRARY -> libraryListState
         else -> searchListState
     }
@@ -1331,7 +1325,6 @@ private fun BitChordApp(
         selectedTab == TAB_HOME -> MainViewModel.Feed.HOME
         selectedTab == TAB_EXPLORE -> MainViewModel.Feed.EXPLORE
         selectedTab == TAB_LIBRARY -> MainViewModel.Feed.LIBRARY
-        selectedTab == TAB_RADIO -> MainViewModel.Feed.MIXES
         else -> null
     }
     // The lead shelf is listening history, so opening Home after playing
@@ -1432,20 +1425,20 @@ private fun BitChordApp(
     val playLabel = stringResource(R.string.play)
     val exploreLabel = stringResource(R.string.explore)
     val libraryLabel = stringResource(R.string.library)
-    val radioLabel = stringResource(R.string.radio)
     val searchLabel = stringResource(R.string.search)
     val historyLabel = stringResource(R.string.history)
     val replayLabel = stringResource(R.string.replay)
     val queueLabel = stringResource(R.string.queue)
     val sharedLinkLabel = stringResource(R.string.shared_link)
     val openedFileLabel = stringResource(R.string.opened_file)
-    val tabs = remember(homeLabel, exploreLabel, radioLabel, libraryLabel, searchLabel) {
+    val settingsLabel = stringResource(R.string.settings)
+    val tabs = remember(homeLabel, searchLabel, libraryLabel, exploreLabel, settingsLabel) {
         listOf(
             BottomTab(homeLabel, BitChordIcons.Home),
-            BottomTab(exploreLabel, BitChordIcons.TabExplore),
-            BottomTab(radioLabel, BitChordIcons.TabRadio),
-            BottomTab(libraryLabel, BitChordIcons.TabLibrary),
             BottomTab(searchLabel, BitChordIcons.TabSearch),
+            BottomTab(libraryLabel, BitChordIcons.TabLibrary),
+            BottomTab(exploreLabel, BitChordIcons.TabExplore),
+            BottomTab(settingsLabel, Icons.Rounded.Settings),
         )
     }
 
@@ -3277,12 +3270,9 @@ private fun BitChordApp(
                                     channelName = selectedChannelName,
                                     onSignIn = {
                                         navigator.clear()
-                                        webSession = WebSessionMode.SIGN_IN
+                                        Unit
                                     },
-                                    onSwitchChannel = {
-                                        viewModel.loadChannels()
-                                        showAccountSelector = true
-                                    },
+                    onSwitchChannel = {},
                                     onSignOut = { viewModel.signOut() },
                                     onOpenListenBrainzLogin = { showListenBrainzLogin = true },
                                     onOpenLastfmLogin = { showLastfmLogin = true },
@@ -3335,7 +3325,7 @@ private fun BitChordApp(
                                     },
                                     onSignIn = {
                                         navigator.clear()
-                                        webSession = WebSessionMode.SIGN_IN
+                                        Unit
                                     },
                                     contentPadding = listPadding,
                                     onEditServer = { editingPartyServer = true },
@@ -3369,7 +3359,7 @@ private fun BitChordApp(
                                     account = account,
                                     onSignIn = {
                                         navigator.clear()
-                                        webSession = WebSessionMode.SIGN_IN
+                                        Unit
                                     },
                                     onSignOut = { viewModel.signOut() },
                                     onAccountScrobbling = { navigator.push(AppRoute.AccountScrobbling) },
@@ -3647,7 +3637,7 @@ private fun BitChordApp(
                                     isPlaying = player.isPlaying,
                                     title = stringResource(R.string.listen_now),
                                     signedIn = signedIn,
-                                    onSignIn = { webSession = WebSessionMode.SIGN_IN },
+                    onSignIn = null,
                                     onItemClick = { item, shelfTitle ->
                                         val song = shelfSong(item)
                                         // Hoisted because ShelfItem lives in :shared, and
@@ -3936,31 +3926,6 @@ private fun BitChordApp(
                                         )
                                     },
                                 )
-                                TAB_RADIO -> MixesScreen(
-                                    title = radioLabel,
-                                    state = mixesState,
-                                    signedIn = signedIn,
-                                    listState = mixesListState,
-                                    // A mix opens as the playlist it is, as its card
-                                    // does on Home and in the web player.
-                                    onItemClick = { item ->
-                                        item.browseId?.let { browseId ->
-                                            viewModel.openDetail(
-                                                browseId = browseId,
-                                                title = item.title,
-                                                subtitle = item.subtitle,
-                                                thumbnailUrl = item.thumbnailUrl,
-                                            )
-                                        }
-                                    },
-                                    onItemLongPress = onShelfLongPress,
-                                    onRetry = viewModel::loadMixes,
-                                    onSignIn = { webSession = WebSessionMode.SIGN_IN },
-                                    refreshing = MainViewModel.Feed.MIXES in refreshing,
-                                    onRefresh = { viewModel.refresh(MainViewModel.Feed.MIXES) },
-                                    pullState = mixesPull,
-                                    contentPadding = listPadding,
-                                )
                                 else -> LibraryScreen(
                                     signedIn = signedIn,
                                     state = libraryState,
@@ -3986,7 +3951,7 @@ private fun BitChordApp(
                                             },
                                         )
                                     },
-                                    onSignIn = { webSession = WebSessionMode.SIGN_IN },
+                                    onSignIn = { Unit },
                                     onRetry = viewModel::loadLibrary,
                                     refreshing = MainViewModel.Feed.LIBRARY in refreshing,
                                     onRefresh = { viewModel.refresh(MainViewModel.Feed.LIBRARY) },
@@ -4408,16 +4373,6 @@ private fun BitChordApp(
                                 // Not on a release page, whose pill already carries
                                 // three of its own controls — Apple Music leaves the
                                 // profile off its album pages too.
-                                if (!isReleaseDetail) TopBarAccountButton(
-                                    account = account,
-                                    onClick = {
-                                        if (signedIn) {
-                                            viewModel.loadChannels()
-                                            showAccountSelector = true
-                                        } else navigator.push(AppRoute.Settings)
-                                    },
-                                    onSwipeProfile = { forward -> viewModel.stepProfile(forward) },
-                                )
                             }
                         },
                     )
@@ -4446,7 +4401,8 @@ private fun BitChordApp(
                     val onTabSelected: (Int) -> Unit = { index ->
                         navigator.clear()
                         viewModel.closeMoodGenre()
-                        selectedTab = index
+            if (index == TAB_SETTINGS) navigator.push(AppRoute.Settings)
+            else selectedTab = index
 
                         // Every search tab tap resets the field, focuses it, and opens
                         // the keyboard through SearchScreen's focus request.
@@ -4486,7 +4442,7 @@ private fun BitChordApp(
                         // and the pair folds together on scroll. See [GlassNavBar].
                         GlassNavBar(
                             tabs = tabs,
-                            selectedIndex = selectedTab,
+                selectedIndex = if (AppRoute.Settings in navigator) TAB_SETTINGS else selectedTab,
                             onTabSelected = onTabSelected,
                             scrollConnection = navBarScroll,
                             song = player.song,
@@ -4554,7 +4510,7 @@ private fun BitChordApp(
                         }
                         FloatingBottomBar(
                             tabs = tabs,
-                            selectedIndex = selectedTab,
+                selectedIndex = if (AppRoute.Settings in navigator) TAB_SETTINGS else selectedTab,
                             hazeState = hazeState,
                             onTabSelected = onTabSelected,
                             onActiveTabTap = onActiveTabTap,
@@ -5810,7 +5766,7 @@ private fun BitChordApp(
                     ListenTogether.nickname().ifBlank { account?.name.orEmpty() }
                 },
                 onNameChosen = ListenTogether::setNickname,
-                onSignIn = { webSession = WebSessionMode.SIGN_IN },
+                onSignIn = { Unit },
                 onFinish = AppSettings::setOnboardingComplete,
             )
         }
@@ -5988,29 +5944,6 @@ private fun BitChordApp(
             )
         }
 
-        if (showAccountSelector) {
-            BackHandler { showAccountSelector = false }
-            AccountProfileSelector(
-                accounts = googleAccounts,
-                activeAccountId = activeAccountId,
-                activeProfileId = activeProfileId,
-                hazeState = hazeState,
-                onSelect = { selected, profile -> viewModel.selectProfile(selected.accountId, profile.profileId) },
-                onAddAccount = {
-                    showAccountSelector = false
-                    webSession = WebSessionMode.SIGN_IN
-                },
-                onRemoveAccount = { selected ->
-                    viewModel.removeAccount(selected.accountId)
-                    showAccountSelector = false
-                },
-                onOpenSettings = {
-                    showAccountSelector = false
-                    navigator.push(AppRoute.Settings)
-                },
-                onDismiss = { showAccountSelector = false },
-            )
-        }
 
         if (showAppLanguage) {
             BackHandler { showAppLanguage = false }
@@ -6741,10 +6674,10 @@ private object PlayerSheetShape : Shape {
 }
 
 private const val TAB_HOME = 0
-private const val TAB_EXPLORE = 1
-private const val TAB_RADIO = 2
-private const val TAB_LIBRARY = 3
-private const val TAB_SEARCH = 4
+private const val TAB_SEARCH = 1
+private const val TAB_LIBRARY = 2
+private const val TAB_EXPLORE = 3
+private const val TAB_SETTINGS = 4
 
 /**
  * Smoothly scroll a LazyList back to the top with eased deceleration.
