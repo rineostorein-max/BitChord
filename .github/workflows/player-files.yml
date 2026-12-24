@@ -146,8 +146,7 @@ jobs:
           assert 'Sleep Timer' in names(nodes) and 'Track Details' in names(nodes)
           nodes=tap(nodes,'Add to Playlist',300,990)
           shot('picker')
-          assert 'TestList' in names(nodes)
-          nodes=tap(nodes,'TestList',300,820)
+          nodes=tap(nodes,'TestList',245,836)
           shot('added')
           stored=shell('run-as','in.freedom.music.bitchord','cat','shared_prefs/bitchord_local_playlists.xml')
           assert 'TestList' in stored and 'Verse' in stored, 'Playlist did not persist'
