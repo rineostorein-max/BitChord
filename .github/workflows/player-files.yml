@@ -13,7 +13,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: Freedom-Music-v1
-          run-id: 51550726215
+          run-id: 51559061702
           github-token: ${{ github.token }}
       - name: Verify APK on emulator
         run: |
@@ -46,14 +46,14 @@ jobs:
           adb shell settings put global animator_duration_scale 1
           adb shell cmd connectivity airplane-mode enable
           adb shell svc wifi disable
-          adb install -g Freedom-Music-v1.0.14.apk
+          adb install -g Freedom-Music-v1.0.15.apk
           app=in.freedom.music.bitchord
           month=$(adb shell date +%Y-%m | tr -d '\r')
           adb shell run-as "$app" mkdir -p files/listening shared_prefs
           printf '%s' '{"month":"'"$month"'","tracks":[{"id":"yKNxeF4KMsY","title":"Yellow","artist":"Coldplay","ms":2400000,"plays":12}],"artists":[{"name":"Coldplay","ms":2400000,"plays":12}]}' | adb shell -T run-as "$app" tee files/listening/"$month".json >/dev/null
           python3 -c 'import wave;f=wave.open("/tmp/silent.wav","wb");f.setparams((1,2,16000,0,"NONE","none"));f.writeframes(bytes(16000*2*120));f.close()'
-          adb shell -T run-as "$app" tee files/test.wav </tmp/silent.wav >/dev/null
-          printf '%s' '<map><string name="downloaded_tracks">{"test":"file:///data/user/0/in.freedom.music.bitchord/files/test.wav"}</string><string name="downloaded_tracks_metadata">{"test":{"videoId":"test","title":"Test download","artist":"Example","uri":"file:///data/user/0/in.freedom.music.bitchord/files/test.wav","downloadFormat":"WAV"}}</string></map>' | adb shell -T run-as "$app" tee shared_prefs/bitchord_settings.xml >/dev/null
+          for track in one two; do adb shell -T run-as "$app" tee files/$track.wav </tmp/silent.wav >/dev/null; done
+          printf '%s' '<map><string name="downloaded_tracks">{"one":"file:///data/user/0/in.freedom.music.bitchord/files/one.wav","two":"file:///data/user/0/in.freedom.music.bitchord/files/two.wav"}</string><string name="downloaded_tracks_metadata">{"one":{"videoId":"one","title":"Test one","artist":"Example","uri":"file:///data/user/0/in.freedom.music.bitchord/files/one.wav","downloadFormat":"WAV"},"two":{"videoId":"two","title":"Test two","artist":"Example","uri":"file:///data/user/0/in.freedom.music.bitchord/files/two.wav","downloadFormat":"WAV"}}</string></map>' | adb shell -T run-as "$app" tee shared_prefs/bitchord_settings.xml >/dev/null
           sleep 6
           adb shell monkey -p in.freedom.music.bitchord -c android.intent.category.LAUNCHER 1
           mkdir -p checks
@@ -101,11 +101,33 @@ jobs:
               return dump()
           print('CHECK offline',names(nodes))
           shot('offline')
-          nodes=tap(nodes,'Test download',210,360)
-          if 'Now Playing' not in names(nodes):nodes=tap(nodes,'Test download',215,1350)
+          first=next(n for n in names(nodes) if n in ['Test one','Test two'])
+          other='Test one' if first=='Test two' else 'Test two'
+          nodes=tap(nodes,first,210,360)
+          if 'Now Playing' not in names(nodes):nodes=tap(nodes,first,215,1350)
           shot('track')
-          print('CHECK offline example',names(nodes)[-32:])
-          assert 'Now Playing' in names(nodes) and 'Up Next' not in names(nodes)
+          assert 'Video' in names(nodes) and 'Pause' in names(nodes)
+          nodes=tap(nodes,'Video',620,1120)
+          for i in range(6):
+              if 'No video' in names(nodes):break
+              nodes=dump()
+          shot('missing')
+          assert first in names(nodes) and 'Pause' in names(nodes), 'Audio was replaced or stopped'
+          disabled=next(n for n in nodes if n.get('text')=='No video')
+          print('CHECK missing state', disabled.attrib)
+          nodes=tap(nodes,'No video',620,1120)
+          assert 'No video' in names(nodes) and 'Pause' in names(nodes)
+          nodes=tap(nodes,'Next',490,1240)
+          shot('next')
+          print('CHECK next',names(nodes)[-32:])
+          assert other in names(nodes) and 'Video' in names(nodes) and 'No video' not in names(nodes)
+          nodes=tap(nodes,'Previous',235,1240)
+          if other in names(nodes):
+              shell('input','tap',235,1240)
+              shell('input','tap',235,1240)
+              nodes=dump()
+          shot('again')
+          print('CHECK back',names(nodes)[-32:])
           print('CHECK runtime',shell('logcat','-d','-s','AndroidRuntime:E')[:600])
           PY
           timeout 10 adb logcat -d -s AndroidRuntime:E | tail -40
