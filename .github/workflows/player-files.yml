@@ -13,7 +13,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: Freedom-Music-v1
-          run-id: 51544875515
+          run-id: 51550726215
           github-token: ${{ github.token }}
       - name: Verify APK on emulator
         run: |
@@ -46,12 +46,13 @@ jobs:
           adb shell settings put global animator_duration_scale 1
           adb shell cmd connectivity airplane-mode enable
           adb shell svc wifi disable
-          adb install -g Freedom-Music-v1.0.13.apk
+          adb install -g Freedom-Music-v1.0.14.apk
           app=in.freedom.music.bitchord
           month=$(adb shell date +%Y-%m | tr -d '\r')
           adb shell run-as "$app" mkdir -p files/listening shared_prefs
           printf '%s' '{"month":"'"$month"'","tracks":[{"id":"yKNxeF4KMsY","title":"Yellow","artist":"Coldplay","ms":2400000,"plays":12}],"artists":[{"name":"Coldplay","ms":2400000,"plays":12}]}' | adb shell -T run-as "$app" tee files/listening/"$month".json >/dev/null
-          adb shell run-as "$app" touch files/test.wav
+          python3 -c 'import wave;f=wave.open("/tmp/silent.wav","wb");f.setparams((1,2,16000,0,"NONE","none"));f.writeframes(bytes(16000*2*120));f.close()'
+          adb shell -T run-as "$app" tee files/test.wav </tmp/silent.wav >/dev/null
           printf '%s' '<map><string name="downloaded_tracks">{"test":"file:///data/user/0/in.freedom.music.bitchord/files/test.wav"}</string><string name="downloaded_tracks_metadata">{"test":{"videoId":"test","title":"Test download","artist":"Example","uri":"file:///data/user/0/in.freedom.music.bitchord/files/test.wav","downloadFormat":"WAV"}}</string></map>' | adb shell -T run-as "$app" tee shared_prefs/bitchord_settings.xml >/dev/null
           sleep 6
           adb shell monkey -p in.freedom.music.bitchord -c android.intent.category.LAUNCHER 1
@@ -140,7 +141,7 @@ jobs:
           nodes=dump()
           print('CHECK lyrics',names(nodes)[-22:])
           shot('verse')
-          assert 'Up Next' in names(nodes), 'Queue action absent'
+          assert 'Up Next' not in names(nodes) and 'More' in names(nodes)
           line=next((n for n in names(nodes) if n and any(0xd00<=ord(c)<=0xd7f for c in n)),'verse')
           nodes=tap(nodes,line,345,1430)
           shot('lyrics')
@@ -149,11 +150,6 @@ jobs:
           nodes=tap(nodes,'Pause',360,1420)
           shot('paused')
           assert 'Play' in names(nodes), 'Pause failed'
-          nodes=back()
-          nodes=tap(nodes,'Up Next',560,108)
-          shot('queue')
-          print('CHECK queue',names(nodes)[-28:])
-          assert 'Up Next' in names(nodes) and 'Verse' in names(nodes) and 'Now Playing' not in names(nodes)
           nodes=back()
           nodes=tap(nodes,'More',630,110)
           shot('menu')
@@ -164,6 +160,14 @@ jobs:
           stored=shell('run-as','in.freedom.music.bitchord','cat','shared_prefs/bitchord_local_playlists.xml')
           assert 'TestList' in stored and 'Verse' in stored, 'Playlist did not persist'
           print('CHECK saved Verse in TestList')
+          nodes=back()
+          if 'Now Playing' in names(nodes):nodes=back()
+          if 'Home' in names(nodes):nodes=tap(nodes,'Home',90,1440)
+          if 'Test download' in names(nodes):
+              nodes=tap(nodes,'Test download',210,260)
+              if 'Now Playing' not in names(nodes):nodes=tap(nodes,'mini',210,1300)
+              shot('track')
+              print('CHECK offline example',names(nodes)[-32:])
           print('CHECK runtime',shell('logcat','-d','-s','AndroidRuntime:E')[:600])
           PY
           timeout 10 adb logcat -d -s AndroidRuntime:E | tail -40
