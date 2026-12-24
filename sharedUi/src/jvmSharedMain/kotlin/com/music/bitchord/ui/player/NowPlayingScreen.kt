@@ -941,6 +941,7 @@ fun NowPlayingScreen(
     /** The platform's Settings-backed AutoMix control, sized by the queue row. */
     queueAutoMixControl: (@Composable (Modifier) -> Unit)? = null,
     onMinimize: () -> Unit = {},
+    onRequestVideo: (() -> Unit)? = null,
     yumaGlow: Boolean = true, yumaCodec: Boolean = true,
     yumaImmersive: Boolean = true, yumaGlass: Boolean = true,
     onOpenMenu: () -> Unit,
@@ -1366,7 +1367,8 @@ fun NowPlayingScreen(
     // recomposition: this is a piece of state on the window, not a per-frame
     // value, and the panel now outlives a track change (see above), so there is
     // no longer a whole-player recomposition standing behind it as a backstop.
-    KeepScreenOn(enabled = lyricsOpen)
+    // YumaPlayer VideoModeOverlay (MuwMix, GPL-3.0): hold the display for video.
+    KeepScreenOn(enabled = lyricsOpen || (videoMode && isPlaying))
 
     // Back out of full screen to the player, as its corner button does, rather
     // than past it to the mini player: with the phone lying flat no sensor
@@ -2532,7 +2534,10 @@ fun NowPlayingScreen(
                                     // Faded with the player rather than flown with
                                     // the sleeve: the cover in the bar has none.
                                     .graphicsLayer { alpha = if (panelOpen) 0f else dockFade() },
-                                bestPart = { BestPartPill(song, position, playerHaze, onSeek, overlayOpen = { overlayOpen.value }) },
+                                bestPart = { if (!videoMode && !mixing && !lyricsOpen && !queueOpen && onRequestVideo != null &&
+                                    !song.videoId.startsWith("file:") && !song.videoId.startsWith("content:")) {
+                                    YumaVideoAction(audioVersionSwitching, onRequestVideo)
+                                } },
                             )
                         }
                     },
@@ -4007,7 +4012,10 @@ fun NowPlayingScreen(
                                             }
                                         },
                                     // Under the stats, or in their place with them off.
-                                    bestPart = { BestPartPill(song, position, playerHaze, onSeek, overlayOpen = { overlayOpen.value }) },
+                                    bestPart = { if (!videoMode && !mixing && !lyricsOpen && !queueOpen && onRequestVideo != null &&
+                                    !song.videoId.startsWith("file:") && !song.videoId.startsWith("content:")) {
+                                    YumaVideoAction(audioVersionSwitching, onRequestVideo)
+                                } },
                                 )
                             }
                         }

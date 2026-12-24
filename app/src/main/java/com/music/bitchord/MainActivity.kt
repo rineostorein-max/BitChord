@@ -2724,6 +2724,22 @@ private fun BitChordApp(
         val playerGlass by AppSettings.liquidGlass.collectAsStateWithLifecycle()
         NowPlayingScreen(
             onMinimize = dismissPlayer,
+                onRequestVideo = {
+                    val original = convertedFromVideo
+                    val activeController = controller
+                    when {
+                        partyState.inParty -> showQueueNotice(versionContext.getString(R.string.version_switch_in_party))
+                        activeController == null || activeController.currentMediaItem?.mediaId != song.videoId ||
+                            switchingAudioVersion -> Unit
+                        original != null && convertedAudioId == song.videoId -> {
+                            keepVideoId = original.videoId
+                            convertedFromVideo = null
+                            convertedAudioId = null
+                            activeController.swapToVersion(original)
+                        }
+                        else -> scope.launch { switchToVideo(song, pauseWhileResolving = false) }
+                    }
+                },
             yumaGlow = glow,
             yumaCodec = codec,
             yumaImmersive = immersive,
@@ -4745,7 +4761,7 @@ private fun BitChordApp(
             }
             SongActionsMenu(
                 playerTools = if (fromPlayer && !fromQueue) {
-                    { sleep, details ->
+                    { sleep ->
                         var pitch by remember(controller) { mutableStateOf(controller?.playbackParameters?.pitch ?: 1f) }
                         com.music.bitchord.ui.components.YumaPlayerOptions(song, pitch,
                             setPitch = { value ->
@@ -4754,7 +4770,7 @@ private fun BitChordApp(
                                     pitch = value
                                 }
                             },
-                            sleep = sleep, share = share, details = details)
+                            sleep = sleep, share = share)
                     }
                 } else null,
                 song = song,

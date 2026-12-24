@@ -280,6 +280,39 @@ private fun userLists(includeFiles: Boolean = true): List<LibraryRow> {
     }
 }
 
+private val playlistBlue = Color(0xFF87BBFF)
+
+@Composable
+private fun PlaylistGlassCard(title: String, close: () -> Unit, body: @Composable ColumnScope.() -> Unit) {
+    androidx.compose.ui.window.Dialog(onDismissRequest = close) {
+        // A dialog owns a separate window. Give its lens a local backdrop.
+        val backdrop = rememberLayerBackdrop()
+        val shape = RoundedCornerShape(30.dp)
+        Box(Modifier.fillMaxWidth().clip(shape)) {
+            Box(Modifier.matchParentSize().layerBackdrop(backdrop).background(libraryWash()))
+            CompositionLocalProvider(LocalAppBackdrop provides backdrop, LocalContentColor provides Color.White) {
+                Column(Modifier.fillMaxWidth().libraryGlass(30, bright = true)
+                    .padding(horizontal = 20.dp, vertical = 16.dp)) {
+                    Text(title, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.align(Alignment.CenterHorizontally).padding(vertical = 6.dp))
+                    body()
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CreateAction(enabled: Boolean = true, create: () -> Unit) {
+    TextButton(onClick = create, enabled = enabled,
+        colors = ButtonDefaults.textButtonColors(contentColor = playlistBlue,
+            disabledContentColor = playlistBlue.copy(alpha = 0.65f))) {
+        Icon(Icons.Rounded.Add, null, modifier = Modifier.size(20.dp))
+        Spacer(Modifier.width(4.dp))
+        Text("Create playlist", fontWeight = FontWeight.SemiBold)
+    }
+}
+
 @Composable
 internal fun FreedomPlaylistPicker(song: Song, close: () -> Unit) {
     val lists = userLists(song.localUri != null)
@@ -294,10 +327,14 @@ internal fun FreedomPlaylistPicker(song: Song, close: () -> Unit) {
             LocalPlaylistStore.savePlaylist(name, listOf(song))
             added(name)
         }
-    } else AlertDialog(onDismissRequest = close, title = { Text("Add to Playlist") },
-        text = {
-            LazyColumn(Modifier.heightIn(max = 400.dp)) {
-                item { TextButton(onClick = { create = true }) { Text("+  Create playlist") } }
+    } else PlaylistGlassCard("Add to Playlist", close) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+            CreateAction { create = true }
+        }
+        LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false).heightIn(max = 400.dp)) {
+            if (lists.isEmpty()) item {
+                Text("No playlists yet", color = Color.White.copy(alpha = 0.7f), modifier = Modifier.padding(14.dp))
+            }
                 items(lists, key = { it.id }) { list ->
                     Text(list.title, modifier = Modifier.fillMaxWidth().clickable {
                         if (OfflinePlaylists.isOfflinePlaylist(list.id))
@@ -306,8 +343,9 @@ internal fun FreedomPlaylistPicker(song: Song, close: () -> Unit) {
                         added(list.title)
                     }.padding(14.dp))
                 }
-            }
-        }, confirmButton = { TextButton(onClick = close) { Text("Cancel") } })
+        }
+        TextButton(onClick = close, modifier = Modifier.align(Alignment.End)) { Text("Cancel", color = Color.White) }
+    }
 }
 
 @Composable
@@ -321,17 +359,21 @@ private fun PlaylistEditor(row: LibraryRow?, initial: String?, cancel: () -> Uni
             image = uri.toString()
         }.onFailure { Toast.makeText(ctx, "Choose a local image", Toast.LENGTH_SHORT).show() }
     }
-    AlertDialog(onDismissRequest = cancel, title = {
-        if (row == null) {
-            val dialogBackdrop = rememberLayerBackdrop()
-            Box(Modifier.fillMaxWidth()) {
-                Box(Modifier.matchParentSize().layerBackdrop(dialogBackdrop).background(libraryWash()))
-                CompositionLocalProvider(LocalAppBackdrop provides dialogBackdrop) {
-                    LibraryHeader("Create playlist", inset = false)
-                }
+    if (row == null) {
+        PlaylistGlassCard("Create playlist", cancel) {
+            OutlinedTextField(value = name, onValueChange = { name = it }, singleLine = true,
+                modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
+                shape = RoundedCornerShape(16.dp),
+                textStyle = LocalTextStyle.current.copy(color = Color.White),
+                label = { Text("Playlist name", color = Color.White.copy(alpha = 0.8f)) })
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                TextButton(onClick = cancel) { Text("Cancel", color = Color.White) }
+                CreateAction(name.isNotBlank()) { save(name.trim(), null) }
             }
-        } else Text("Edit Playlist")
-    },
+        }
+        return
+    }
+    AlertDialog(onDismissRequest = cancel, title = { Text("Edit Playlist") },
         text = {
             Column {
                 OutlinedTextField(value = name, onValueChange = { name = it }, singleLine = true,

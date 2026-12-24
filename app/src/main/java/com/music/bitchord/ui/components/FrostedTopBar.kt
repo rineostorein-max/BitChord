@@ -439,24 +439,14 @@ private fun ActionsRow(modifier: Modifier, content: @Composable () -> Unit) {
     }
 }
 
-/**
- * The bar's accessory — the Search tab's field — as a squircle pill at the
- * height of the controls beside it, in the field's own solid fill.
- *
- * Deliberately the same with Liquid Glass on as off: the field is somewhere
- * to type, and on glass its hint and text took the glass's content colour
- * over whatever page was scrolling under it. The controls beside it still
- * follow the glass setting.
- */
+/** Match the navigation glass and keep the field itself transparent. */
 @Composable
 private fun AccessoryPill(content: @Composable () -> Unit) {
-    val shape = remember { SquirclePillShape() }
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .height(TOP_CONTROL_SIZE)
-            .clip(shape)
-            .background(MaterialTheme.colorScheme.surfaceVariant),
+            .then(artworkPageSurface(CircleShape, null)),
     ) {
         CompositionLocalProvider(LocalSearchFieldOnSurface provides true, content = content)
     }

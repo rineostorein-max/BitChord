@@ -12,6 +12,10 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -56,6 +60,11 @@ internal fun YumaBackdrop(palette: MeshPalette, panel: Boolean, video: Boolean, 
     val seed = palette.colors.firstOrNull() ?: Color(0xFF464451)
     val bg by animateColorAsState(lerp(seed, Color(0xFF101016), 0.37f), tween(620), label = "albumTone")
     val glow by animateColorAsState(palette.colors.getOrNull(1) ?: seed, tween(620), label = "coverGlow")
+    val breath = if (glowEnabled && immersive && !video && !panel) {
+        rememberInfiniteTransition(label = "Live background").animateFloat(
+            initialValue = 0.58f, targetValue = 1f,
+            animationSpec = infiniteRepeatable(tween(6200), RepeatMode.Reverse), label = "Artwork light")
+    } else null
     Spacer(Modifier.fillMaxSize().drawWithCache {
         val charcoal = lerp(Color(0xFF080808), bg, 0.05f)
         val mid = lerp(bg, Color(0xFF101010), 0.50f)
@@ -74,7 +83,7 @@ internal fun YumaBackdrop(palette: MeshPalette, panel: Boolean, video: Boolean, 
                 drawRect(Color.Black.copy(alpha = if (video) 0.08f else 0.35f))
                 drawRect(shade, alpha = 0.32f)
             } else drawRect(shade)
-            if (!video && !panel && glowEnabled) drawRect(aura)
+            if (!video && !panel && glowEnabled) drawRect(aura, alpha = breath?.value ?: 1f)
             if (panel) drawRect(charcoal.copy(alpha = 0.44f))
         }
     })
@@ -200,5 +209,22 @@ internal fun YumaToolbar(song: Song, panel: Boolean, lyrics: Boolean, glass: Boo
         Box(key.clickable(onClick = menu), contentAlignment = Alignment.Center) {
             Icon(Icons.Rounded.MoreVert, stringResource(Res.string.more), tint = Color.White)
         }
+    }
+}
+
+@Composable
+internal fun YumaVideoAction(loading: Boolean, request: () -> Unit) {
+    val shape = CircleShape
+    Row(Modifier.padding(top = 6.dp).clip(shape)
+        .background(Color.Black.copy(alpha = 0.58f))
+        .border(1.dp, Color.White.copy(alpha = 0.32f), shape)
+        .clickable(enabled = !loading, onClick = request)
+        .padding(horizontal = 13.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        if (loading) CircularProgressIndicator(modifier = Modifier.size(16.dp), color = Color.White, strokeWidth = 2.dp)
+        else Icon(Icons.Rounded.PlayArrow, null, tint = Color.White, modifier = Modifier.size(18.dp))
+        Text("Video", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.padding(horizontal = 5.dp))
+        Text("NEW", color = Color(0xFFBBD8FF), fontSize = 10.sp, fontWeight = FontWeight.Bold)
     }
 }

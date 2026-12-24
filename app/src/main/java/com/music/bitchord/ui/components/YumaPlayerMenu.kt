@@ -85,7 +85,7 @@ internal fun YumaPlayerSheet(song: Song?, haze: HazeState, dismiss: () -> Unit, 
 
 @Composable
 internal fun YumaPlayerOptions(song: Song, pitch: Float, setPitch: (Float) -> Unit,
-    sleep: () -> Unit, share: () -> Unit, details: () -> Unit) {
+    sleep: () -> Unit, share: () -> Unit) {
     var page by remember(song.videoId) { mutableStateOf("") }
     val speed by AppSettings.playbackSpeed.collectAsState()
     Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -103,7 +103,6 @@ internal fun YumaPlayerOptions(song: Song, pitch: Float, setPitch: (Float) -> Un
     }
     ActionRow(SfIcons.GraphicEq, "Equalizer", description = "Audio effects and presets") { page = "Equalizer" }
     ActionRow(SfIcons.MusicNote, "Playback Speed", value = "%.2f×".format(speed), description = "Tempo and pitch") { page = "Playback Speed" }
-    ActionRow(SfIcons.Info, "Track Details", description = "Codec, bitrate and file info", onClick = details)
     if (page.isNotEmpty()) {
         val back = { page = if (page == "Presets") "Equalizer" else "" }
         androidx.compose.ui.window.Dialog(onDismissRequest = back,

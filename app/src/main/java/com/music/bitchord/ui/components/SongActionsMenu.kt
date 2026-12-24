@@ -107,7 +107,7 @@ import java.util.Locale
  */
 @Composable
 fun SongActionsMenu(
-    playerTools: (@Composable (sleep: () -> Unit, details: () -> Unit) -> Unit)? = null,
+    playerTools: (@Composable (sleep: () -> Unit) -> Unit)? = null,
     song: Song,
     signedIn: Boolean,
     likeStatus: LikeStatus,
@@ -221,17 +221,19 @@ fun SongActionsMenu(
         val canRate = isOffline || signedIn
         val shareAction = onShare?.takeIf { !isOffline }
         if (playerTools != null) {
-            playerTools({ pickingSleepTimer = true }, { showingSongInfo = true })
+            playerTools { pickingSleepTimer = true }
+            DownloadRow(song, palette, isOffline, onDownload)
             var chooseList by remember(song.videoId) { mutableStateOf(false) }
             val saved = com.music.bitchord.data.spotify.LocalPlaylistStore.playlists.collectAsStateWithLifecycle().value
             val device = com.music.bitchord.data.OfflinePlaylists.playlists.collectAsStateWithLifecycle().value
             val favourite = com.music.bitchord.isFreedomLiked(song, saved, device)
             ActionRow(if (favourite) androidx.compose.material.icons.Icons.Rounded.Favorite else androidx.compose.material.icons.Icons.Rounded.FavoriteBorder,
-                "Liked Songs", tint = if (favourite) Color(0xFFFF5779) else null) {
+                if (favourite) "Unlike song" else "Like song", tint = if (favourite) Color(0xFFFF5779) else null) {
                 com.music.bitchord.toggleFreedomLike(song)
             }
             if (chooseList) com.music.bitchord.FreedomPlaylistPicker(song) { chooseList = false }
             ActionRow(SfIcons.AddToPlaylist, "Add to Playlist") { chooseList = true }
+            ActionRow(SfIcons.Info, "Track Details", description = "Codec, bitrate and file info") { showingSongInfo = true }
             // The active track has a closed list of actions. Never fall through to
             // the general-purpose context menu, even while metadata is loading.
             IosMenuSeparator()
@@ -241,7 +243,6 @@ fun SongActionsMenu(
                 stringResource(if (isAudioVersion) R.string.convert_to_video else R.string.convert_to_audio),
                 enabled = onToggleAudioVersion != null && !audioVersionMissing) { onToggleAudioVersion?.invoke() }
             ActionRow(SfIcons.PlayNext, stringResource(R.string.play_next), onClick = onPlayNext)
-            DownloadRow(song, palette, isOffline, onDownload)
             IosMenuSeparator()
             val album = song.albumId
             val artists = song.openableArtists()
