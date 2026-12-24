@@ -40,8 +40,7 @@ import com.music.bitchord.data.innertube.StreamResolver
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.playback.ChunkedDataSource
-import com.music.bitchord.playback.MusicOnlyPlayback
-import com.music.bitchord.playback.toSong
+import com.music.bitchord.data.YtMusicRepository
 import com.music.bitchord.ui.rememberIsForeground
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -124,11 +123,67 @@ object MusicVideoEngine {
     /** Resolved streams by video: the stream, the height it was asked at, and when. */
     private val streams = LinkedHashMap<String, Triple<InnerTubeXResolver.VideoStream, Int, Long>>()
 
-    /**
-     * Tracks with no picture to show, so a track change back to one doesn't ask
-     * again — until the session changes, which can open an age gate.
-     */
-    private val noPicture = HashSet<String>()
+    /** Only a manual selection can populate pictureId. The audio queue never changes. */
+    data class Picture(
+        val trackId: String? = null,
+        val pictureId: String? = null,
+        val missing: Boolean = false,
+    ) {
+        val resolving get() = trackId != null && pictureId == null && !missing
+        fun activeFor(id: String) = trackId == id && pictureId != null
+    }
+
+    private val selection = MutableStateFlow(Picture())
+    val picture = selection.asStateFlow()
+    private var lookup: Job? = null
+    private var firstFrameTimeout: Job? = null
+
+    private fun clearSelection() {
+        lookup?.cancel()
+        lookup = null
+        selection.value = Picture()
+        unload()
+    }
+
+    /** Main-thread only. Never replace, pause, seek or change the volume of the audio controller. */
+    fun togglePicture(song: Song) {
+        val audio = controller ?: return
+        val id = song.videoId
+        if (audio.currentMediaItem?.mediaId != id) return
+        val state = selection.value
+        if (state.activeFor(id)) {
+            clearSelection()
+            return
+        }
+        if (state.trackId == id && (state.missing || state.resolving)) return
+        clearSelection()
+        val pending = Picture(trackId = id)
+        selection.value = pending
+        lookup = scope.launch {
+            val target = try {
+                withTimeoutOrNull(15_000L) {
+                    if (song.isVideo) id else YtMusicRepository.resolveVideo(song)?.videoId
+                        ?.takeIf { it.isNotBlank() && it != id }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            }
+            // A late result must not revive video even on a duplicate queue entry.
+            if (!isActive || selection.value !== pending || controller !== audio ||
+                audio.currentMediaItem?.mediaId != id) return@launch
+            selection.value = Picture(id, target, missing = target == null)
+            refresh()
+        }
+    }
+
+    private fun unavailable(id: String) {
+        val current = selection.value
+        if (current.pictureId != id) return
+        selection.value = Picture(current.trackId, missing = true)
+        unload()
+    }
 
     /** Videos the age gate stopped, asked as age-restricted from the start. */
     private val ageGated = HashSet<String>()
@@ -140,23 +195,13 @@ object MusicVideoEngine {
     private var loadedProfile: String? = null
 
     init {
-        // Signing in is what opens an age gate, so every "no picture" verdict
-        // and every URL minted for the old session is owed a fresh ask.
+        // Discard URLs minted by the old session.
         scope.launch {
             InnerTubeXResolver.sessionGeneration.drop(1).collect {
-                noPicture.clear()
                 streams.clear()
                 refused.clear()
                 refresh()
             }
-        }
-        scope.launch {
-            AppSettings.preferMusicOnly.drop(1).collect { refresh() }
-        }
-        scope.launch {
-            // A held video that found no audio version settles as itself
-            // without a media item change, so its picture is asked for here.
-            MusicOnlyPlayback.pictureChanges.drop(1).collect { refresh() }
         }
     }
 
@@ -194,7 +239,10 @@ object MusicVideoEngine {
     val aspect: StateFlow<Float> = _aspect.asStateFlow()
 
     private val controllerListener = object : Player.Listener {
-        override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) = refresh()
+        override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            // Includes Next, Previous and automatic transitions, even for equal IDs.
+            clearSelection()
+        }
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             _playing.value = isPlaying
             sync()
@@ -213,8 +261,11 @@ object MusicVideoEngine {
 
     private val playerListener = object : Player.Listener {
         override fun onRenderedFirstFrame() {
+            val id = loadedId ?: return
+            if (wanted() != id) return
+            firstFrameTimeout?.cancel()
             _frameOn.value = top()
-            _shownVideoId.value = loadedId
+            _shownVideoId.value = selection.value.trackId
         }
 
         override fun onVideoSizeChanged(videoSize: VideoSize) {
@@ -255,8 +306,7 @@ object MusicVideoEngine {
                 load(id)
                 return
             }
-            noPicture += id
-            unload()
+            unavailable(id)
         }
     }
 
@@ -264,6 +314,7 @@ object MusicVideoEngine {
     fun attach(controller: Player?) {
         if (this.controller === controller) return
         this.controller?.removeListener(controllerListener)
+        clearSelection()
         this.controller = controller
         controller?.addListener(controllerListener)
         _playing.value = controller?.isPlaying == true
@@ -331,27 +382,18 @@ object MusicVideoEngine {
         }
     }
 
-    /** The track the picture should be of: the controller's, when it is a music video. */
-    private fun wanted(): Song? {
-        val song = controller?.currentMediaItem?.toSong() ?: return null
-        return song.takeIf {
-            it.isVideo && it.videoId !in noPicture && MusicOnlyPlayback.showsPicture(it.videoId)
-        }
+    private fun wanted(): String? {
+        val request = selection.value
+        return request.pictureId?.takeIf { controller?.currentMediaItem?.mediaId == request.trackId }
     }
 
     private fun refresh() {
-        val song = if (surfaces.isEmpty()) null else wanted()
-        if (song == null) {
-            // The picture is kept through the grace period after its last
-            // surface goes; a track change to one with none drops it now.
-            if (surfaces.isNotEmpty() || wanted()?.videoId != loadedId) unload()
+        val id = wanted()
+        if (id == null || surfaces.isEmpty()) {
+            if (loadedId != id) unload()
             return
         }
-        if (song.videoId == loadedId) {
-            startSync()
-            return
-        }
-        load(song.videoId)
+        if (loadedId == id) startSync() else load(id)
     }
 
     /**
@@ -506,10 +548,15 @@ object MusicVideoEngine {
     }
 
     private fun load(videoId: String) {
+        if (wanted() != videoId) return
         unload()
         loadedId = videoId
         val cap = capFor(videoId)
         loadedCap = cap
+        firstFrameTimeout = scope.launch {
+            delay(25_000L)
+            if (loadedId == videoId && surfaces.isNotEmpty()) unavailable(videoId)
+        }
         loadJob = scope.launch {
             val stream = try {
                 cachedStream(videoId, cap)
@@ -528,25 +575,17 @@ object MusicVideoEngine {
                         TrackLog.w(TAG, "video: no client attempts recorded", about = videoId)
                     }
                 }
-                if (loadedId != videoId) return@launch
-                loadedId = null
-                // Settled until something changes it: the age gate by a sign-in
-                // (which clears [noPicture]), the rest not at all. A network
-                // failure is asked again on the next surface or track change.
-                if (e.reason != StreamResolveException.Reason.NETWORK) noPicture += videoId
+                if (isActive && loadedId == videoId) unavailable(videoId)
                 return@launch
             } catch (e: Exception) {
-                // Not remembered as pictureless: the next surface or track
-                // change asks again.
                 TrackLog.w(TAG, "video: couldn't resolve the picture: ${e.message}", about = videoId)
-                if (loadedId == videoId) loadedId = null
+                if (isActive && loadedId == videoId) unavailable(videoId)
                 return@launch
             }
-            if (loadedId != videoId) return@launch
+            if (!isActive || loadedId != videoId || wanted() != videoId) return@launch
             // A catalogue track's "video" is its cover held still; nothing to show.
             if (stream == null || stream.aspect < MIN_VIDEO_ASPECT) {
-                noPicture += videoId
-                loadedId = null
+                unavailable(videoId)
                 return@launch
             }
             val exo = player ?: return@launch
@@ -577,6 +616,8 @@ object MusicVideoEngine {
     }
 
     private fun unload() {
+        firstFrameTimeout?.cancel()
+        firstFrameTimeout = null
         loadJob?.cancel()
         loadJob = null
         syncJob?.cancel()

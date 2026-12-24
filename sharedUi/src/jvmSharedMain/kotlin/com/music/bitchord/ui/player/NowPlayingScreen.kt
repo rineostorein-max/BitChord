@@ -942,6 +942,9 @@ fun NowPlayingScreen(
     queueAutoMixControl: (@Composable (Modifier) -> Unit)? = null,
     onMinimize: () -> Unit = {},
     onRequestVideo: (() -> Unit)? = null,
+    manualVideo: Boolean? = null,
+    videoResolving: Boolean = false,
+    videoMissing: Boolean = false,
     yumaGlow: Boolean = true, yumaCodec: Boolean = true,
     yumaImmersive: Boolean = true, yumaGlass: Boolean = true,
     onOpenMenu: () -> Unit,
@@ -1059,13 +1062,13 @@ fun NowPlayingScreen(
     val mixing by PlayerSettings.smartMixInProgress.collectAsStateWithLifecycle()
     // A music video plays its own picture where the sleeve is — see
     // [MusicVideoSurface] — and takes the place of any animated cover.
-    val videoMode = showsMusicVideo(song)
+    val videoMode = manualVideo ?: showsMusicVideo(song)
     val versionAligning by PlayerSettings.versionAlignmentInProgress.collectAsStateWithLifecycle()
     val creditVideoAction: @Composable () -> Unit = {
         if (onRequestVideo != null && !song.videoId.startsWith("file:") &&
             !song.videoId.startsWith("content:")) {
-            YumaVideoAction(video = videoMode || song.isVideo,
-                loading = audioVersionSwitching || versionAligning || mixing, request = onRequestVideo)
+            YumaVideoAction(video = videoMode, missing = videoMissing,
+                loading = videoResolving || audioVersionSwitching || versionAligning || mixing, request = onRequestVideo)
         }
     }
     // Square video thumbnails: the picture takes the sleeve's own slot, cropped
@@ -1125,6 +1128,13 @@ fun NowPlayingScreen(
     var inPlaceFullscreen by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(fullscreenInPlace, videoMode) {
         if (!fullscreenInPlace || !videoMode) inPlaceFullscreen = false
+        if (!videoMode) {
+            showVideoQuality = false
+            if (fullscreenRequested) {
+                fullscreenRequested = false
+                screenOrientation.portrait()
+            }
+        }
     }
     val videoFullscreen = videoMode && if (fullscreenInPlace) inPlaceFullscreen else sideways
     val enterFullscreen = {
