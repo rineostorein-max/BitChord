@@ -17,19 +17,19 @@ jobs:
           distribution: temurin
           java-version: '21'
       - uses: gradle/actions/setup-gradle@v4
-      - name: Assemble and verify Freedom Music 1.0.13
+      - name: Assemble and verify Freedom Music 1.0.14
         run: |
           bash gradlew :app:assembleProdDebug --max-workers=3 --continue
           find app/build/outputs/apk -name '*.apk'
-          cp "$(find app/build/outputs/apk -iname '*arm64*.apk' | head -1)" Freedom-Music-v1.0.13.apk
+          cp "$(find app/build/outputs/apk -iname '*arm64*.apk' | head -1)" Freedom-Music-v1.0.14.apk
           sdk=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
-          "$sdk/apksigner" verify --verbose Freedom-Music-v1.0.13.apk
-          "$sdk/aapt" dump badging Freedom-Music-v1.0.13.apk | grep -E '^package:|^application-label:|^native-code:'
-          "$sdk/aapt" dump badging Freedom-Music-v1.0.13.apk | grep -E "^package: name='in.freedom.music.bitchord' versionCode='60' versionName='1.0.13'"
+          "$sdk/apksigner" verify --verbose Freedom-Music-v1.0.14.apk
+          "$sdk/aapt" dump badging Freedom-Music-v1.0.14.apk | grep -E '^package:|^application-label:|^native-code:'
+          "$sdk/aapt" dump badging Freedom-Music-v1.0.14.apk | grep -E "^package: name='in.freedom.music.bitchord' versionCode='61' versionName='1.0.14'"
       - uses: actions/upload-artifact@v4
         with:
           name: Freedom-Music-v1
-          path: Freedom-Music-v1.0.13.apk
+          path: Freedom-Music-v1.0.14.apk
           if-no-files-found: error
       - name: Check Freedom UI on emulator
         if: contains(github.event.head_commit.message, '[check-ui]')

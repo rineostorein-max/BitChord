@@ -3823,10 +3823,7 @@ private fun BitChordApp(
                                     contentPadding = listPadding,
                                 )
                                 TAB_SEARCH -> SearchScreen(
-                        modifier = if (glassActive && darkTheme) Modifier.background(
-                            remember { androidx.compose.ui.graphics.Brush.linearGradient(
-                                listOf(Color(0xFF33466A), Color(0xFF191F32), Color(0xFF080911), Color.Black))
-                            }) else Modifier,
+                        modifier = Modifier.background(MaterialTheme.colorScheme.background),
                                     query = query,
                                     onQueryChange = viewModel::onQueryChange,
                                     filter = filter,

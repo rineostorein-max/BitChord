@@ -467,6 +467,7 @@ internal fun LandscapeCredits(
     onOpenArtist: (browseId: String?, name: String) -> Unit,
     modifier: Modifier = Modifier,
     iconSize: androidx.compose.ui.unit.Dp = 19.dp,
+    videoAction: @Composable () -> Unit = {},
 ) {
     Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically) {
         SlidingSongInfo(
@@ -526,6 +527,7 @@ internal fun LandscapeCredits(
                 )
                 Spacer(Modifier.width(8.dp))
             }
+        videoAction()
             CircleGlyph(
                 icon = if (showRevertCue) Icons.AutoMirrored.Rounded.Undo else Icons.Rounded.MoreHoriz,
                 contentDescription = stringResource(Res.string.more),

@@ -1061,6 +1061,13 @@ fun NowPlayingScreen(
     // [MusicVideoSurface] — and takes the place of any animated cover.
     val videoMode = showsMusicVideo(song)
     val versionAligning by PlayerSettings.versionAlignmentInProgress.collectAsStateWithLifecycle()
+    val creditVideoAction: @Composable () -> Unit = {
+        if (onRequestVideo != null && !song.videoId.startsWith("file:") &&
+            !song.videoId.startsWith("content:")) {
+            YumaVideoAction(video = videoMode || song.isVideo,
+                loading = audioVersionSwitching || versionAligning || mixing, request = onRequestVideo)
+        }
+    }
     // Square video thumbnails: the picture takes the sleeve's own slot, cropped
     // to it, in place of the full-width box at the video's shape.
     val squareVideo = videoMode && VideoThumbnails.square
@@ -2535,10 +2542,6 @@ fun NowPlayingScreen(
                                     // Faded with the player rather than flown with
                                     // the sleeve: the cover in the bar has none.
                                     .graphicsLayer { alpha = if (panelOpen) 0f else dockFade() },
-                                bestPart = { if (!videoMode && !mixing && !lyricsOpen && !queueOpen && onRequestVideo != null &&
-                                    !song.videoId.startsWith("file:") && !song.videoId.startsWith("content:")) {
-                                    YumaVideoAction(audioVersionSwitching, onRequestVideo)
-                                } },
                             )
                         }
                     },
@@ -2554,6 +2557,7 @@ fun NowPlayingScreen(
                                     infoTransition = infoTransition,
                                     signedIn = signedIn,
                                     likeStatus = likeStatus,
+                                    videoAction = creditVideoAction,
                                     showRevertCue = showRevertCue,
                                     onToggleLike = onToggleLike,
                                     onOpenMenu = onOpenMenu,
@@ -3158,11 +3162,7 @@ fun NowPlayingScreen(
                         // its setting, the strip stays and still closes the sheet.
                     YumaToolbar(song, queueOpen, false, yumaGlass, !hideSongStatus,
                         dismiss = { if (queueOpen) toggleQueue() else onMinimize() },
-                        menu = onOpenMenu, origin = openPlaybackOrigin, queue = toggleQueue,
-                        video = videoMode, switching = audioVersionSwitching || versionAligning || mixing,
-                        changeMode = onRequestVideo?.takeUnless {
-                            song.videoId.startsWith("file:") || song.videoId.startsWith("content:")
-                        })
+                        menu = onOpenMenu, origin = openPlaybackOrigin)
                     }
 
                     // The queue measures against this host, not the shrinking space
@@ -4015,18 +4015,6 @@ fun NowPlayingScreen(
                                                 bannerShown()
                                             }
                                         },
-                                            bestPart = {
-                                                if (!videoMode && !lyricsOpen && !queueOpen && !hideSongStatus &&
-                                                    !song.videoId.startsWith("file:") && !song.videoId.startsWith("content:")) {
-                                                    Text(song.albumName?.takeIf { it.isNotBlank() } ?: "Now Playing",
-                                                        color = Color.White, fontSize = 12.sp, maxLines = 1,
-                                                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                                                        modifier = Modifier.clip(RoundedCornerShape(50))
-                                                            .background(Color.Black.copy(alpha = 0.48f))
-                                                            .clickable(onClick = openPlaybackOrigin)
-                                                            .padding(horizontal = 12.dp, vertical = 7.dp))
-                                                }
-                                            },
                                 )
                             }
                         }
@@ -4241,6 +4229,7 @@ fun NowPlayingScreen(
                                     )
                                     Spacer(Modifier.width(8.dp))
                                 }
+                                    if (!lyricsOpen && !queueOpen && !queueDragging) creditVideoAction()
                                 // Keep the full player menu beside the collapsed song.
                                 // Long-press on the lyrics still starts line selection.
                                 if ((lyricsOpen && collapseDone) || showRevertCue) CircleGlyph(

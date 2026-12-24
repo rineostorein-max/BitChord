@@ -6,7 +6,6 @@
 package com.music.bitchord.ui.player
 
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.material.icons.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.animation.core.animateFloatAsState
@@ -188,8 +187,7 @@ internal fun YumaCurrentTrack(song: Song, menu: () -> Unit) {
 
 @Composable
 internal fun YumaToolbar(song: Song, panel: Boolean, lyrics: Boolean, glass: Boolean, showStatus: Boolean,
-    dismiss: () -> Unit, menu: () -> Unit, origin: () -> Unit, queue: () -> Unit,
-    video: Boolean, switching: Boolean, changeMode: (() -> Unit)?) {
+    dismiss: () -> Unit, menu: () -> Unit, origin: () -> Unit) {
     val shape = RoundedCornerShape(32.dp)
     val shade = if (!glass) Color(0xFF212123) else Color.Black.copy(alpha = if (panel) 0.84f else 0.18f)
     Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp).height(54.dp)
@@ -201,36 +199,13 @@ internal fun YumaToolbar(song: Song, panel: Boolean, lyrics: Boolean, glass: Boo
         Box(key.clickable(onClick = dismiss), contentAlignment = Alignment.Center) {
             Icon(Icons.Rounded.KeyboardArrowDown, "Collapse", tint = Color.White, modifier = Modifier.size(28.dp))
         }
-    if (!panel && changeMode != null) {
-        Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-            Row(Modifier.clip(CircleShape).background(Color.Black.copy(alpha = 0.34f))
-                .glassRim(CircleShape).padding(3.dp)) {
-                for (isVideo in listOf(false, true)) {
-                    val active = isVideo == video
-                    val fill by animateColorAsState(if (active) Color.White.copy(alpha = 0.24f)
-                        else Color.Transparent, tween(180), label = "Media mode")
-                    Box(Modifier.widthIn(min = 68.dp).height(36.dp).clip(CircleShape)
-                        .background(fill).semantics { selected = active }
-                        .clickable(enabled = !active && !switching, onClick = changeMode),
-                        contentAlignment = Alignment.Center) {
-                        if (switching && !active) CircularProgressIndicator(Modifier.size(16.dp),
-                            color = Color.White, strokeWidth = 2.dp)
-                        else Text(if (isVideo) "Video" else "Music", color = Color.White,
-                            fontWeight = if (active) FontWeight.Bold else FontWeight.Medium, fontSize = 13.sp)
-                    }
-                }
-            }
-        }
-    } else Column(Modifier.weight(1f).padding(horizontal = 10.dp).clickable(onClick = origin),
+        Column(Modifier.weight(1f).padding(horizontal = 10.dp).clickable(onClick = origin),
             horizontalAlignment = Alignment.CenterHorizontally) {
             Text(if (lyrics) "Lyrics" else if (panel) "Up Next" else "Now Playing", color = Color.White, fontSize = 14.sp,
                 fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (showStatus && !panel) Text(song.albumName?.takeIf { it.isNotBlank() } ?: "Music ♫",
                 color = Color.White.copy(alpha = 0.82f), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-    if (!panel) Box(key.clickable(onClick = queue), contentAlignment = Alignment.Center) {
-        Icon(Icons.Rounded.QueueMusic, "Up Next", tint = Color.White)
-    }
         Box(key.clickable(onClick = menu), contentAlignment = Alignment.Center) {
             Icon(Icons.Rounded.MoreVert, stringResource(Res.string.more), tint = Color.White)
         }
@@ -238,18 +213,17 @@ internal fun YumaToolbar(song: Song, panel: Boolean, lyrics: Boolean, glass: Boo
 }
 
 @Composable
-internal fun YumaVideoAction(loading: Boolean, request: () -> Unit) {
-    val shape = CircleShape
-    Row(Modifier.padding(top = 6.dp).clip(shape)
-        .background(Color.Black.copy(alpha = 0.58f))
-        .border(1.dp, Color.White.copy(alpha = 0.32f), shape)
-        .clickable(enabled = !loading, onClick = request)
-        .padding(horizontal = 13.dp, vertical = 9.dp),
-        verticalAlignment = Alignment.CenterVertically) {
-        if (loading) CircularProgressIndicator(modifier = Modifier.size(16.dp), color = Color.White, strokeWidth = 2.dp)
-        else Icon(Icons.Rounded.PlayArrow, null, tint = Color.White, modifier = Modifier.size(18.dp))
-        Text("Video", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.padding(horizontal = 5.dp))
-        Text("NEW", color = Color(0xFFBBD8FF), fontSize = 10.sp, fontWeight = FontWeight.Bold)
+internal fun YumaVideoAction(video: Boolean, loading: Boolean, request: () -> Unit) {
+    val label = if (video) "Cancel video" else "Video"
+    Box(Modifier.widthIn(min = if (video) 98.dp else 66.dp, max = 116.dp)
+        .heightIn(min = 44.dp).clip(CircleShape)
+        .clickable(enabled = !loading, role = androidx.compose.ui.semantics.Role.Button, onClick = request)
+        .padding(vertical = 4.dp).background(Color.Black.copy(alpha = 0.32f), CircleShape)
+        .glassRim(CircleShape).padding(horizontal = 12.dp, vertical = 8.dp),
+        contentAlignment = Alignment.Center) {
+        if (loading) CircularProgressIndicator(modifier = Modifier.size(18.dp),
+            color = Color.White, strokeWidth = 2.dp)
+        else Text(label, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+            maxLines = 2, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
     }
 }

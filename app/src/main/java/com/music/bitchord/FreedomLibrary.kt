@@ -340,14 +340,20 @@ internal fun FreedomPlaylistPicker(song: Song, close: () -> Unit) {
             if (lists.isEmpty()) item {
                 Text("No playlists yet", color = Color.White.copy(alpha = 0.7f), modifier = Modifier.padding(14.dp))
             }
-                items(lists, key = { it.id }) { list ->
-                    Text(list.title, modifier = Modifier.fillMaxWidth().clickable {
-                        if (OfflinePlaylists.isOfflinePlaylist(list.id))
-                            OfflinePlaylists.add(listOf(list.id.removePrefix(OfflinePlaylists.PREFIX)), listOf(song))
-                        else LocalPlaylistStore.addSong(list.id, song)
-                        added(list.title)
-                    }.padding(14.dp))
-                }
+            items(lists, key = { it.id }) { list ->
+                val outline = RoundedCornerShape(16.dp)
+                Text(list.title, color = Color.White, fontWeight = FontWeight.Medium,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
+                        .clip(outline).background(Color.White.copy(alpha = 0.08f))
+                        .border(1.dp, Color.White.copy(alpha = 0.38f), outline)
+                        .clickable {
+                            if (OfflinePlaylists.isOfflinePlaylist(list.id))
+                                OfflinePlaylists.add(listOf(list.id.removePrefix(OfflinePlaylists.PREFIX)), listOf(song))
+                            else LocalPlaylistStore.addSong(list.id, song)
+                            added(list.title)
+                        }.padding(horizontal = 16.dp, vertical = 15.dp))
+            }
         }
         TextButton(onClick = close, modifier = Modifier.align(Alignment.End)) { Text("Cancel", color = Color.White) }
     }
@@ -651,10 +657,9 @@ internal fun FreedomSearchSources(labels: List<String>, selected: Int, choose: (
     Box(Modifier.fillMaxWidth().height(46.dp).clip(shape)) {
         // The source selector is inside the page capture. Use its own layer to avoid recursion.
         Box(Modifier.matchParentSize().layerBackdrop(backdrop)
-            .background(if (com.music.bitchord.ui.components.glassContentColor() == Color.White) libraryWash() else Brush.linearGradient(
-                listOf(Color(0xFFCFDEF7), Color.White, Color(0xFFD9E8FF)))))
+            .background(MaterialTheme.colorScheme.background))
         CompositionLocalProvider(LocalAppBackdrop provides backdrop) {
-            BoxWithConstraints(Modifier.fillMaxSize().freedomLens(shape).padding(4.dp)) {
+            BoxWithConstraints(Modifier.fillMaxSize().freedomLens(shape, neutral = true).padding(4.dp)) {
                 val step = maxWidth / labels.size
                 Box(Modifier.width(step).fillMaxHeight()
                     .offset { androidx.compose.ui.unit.IntOffset((step.toPx() * position.value).toInt(), 0) }
