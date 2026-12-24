@@ -6,6 +6,7 @@
 package com.music.bitchord.ui.player
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.material.icons.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.animation.core.animateFloatAsState
@@ -187,7 +188,8 @@ internal fun YumaCurrentTrack(song: Song, menu: () -> Unit) {
 
 @Composable
 internal fun YumaToolbar(song: Song, panel: Boolean, lyrics: Boolean, glass: Boolean, showStatus: Boolean,
-    dismiss: () -> Unit, menu: () -> Unit, origin: () -> Unit) {
+    dismiss: () -> Unit, menu: () -> Unit, origin: () -> Unit, queue: () -> Unit,
+    video: Boolean, switching: Boolean, changeMode: (() -> Unit)?) {
     val shape = RoundedCornerShape(32.dp)
     val shade = if (!glass) Color(0xFF212123) else Color.Black.copy(alpha = if (panel) 0.84f else 0.18f)
     Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp).height(54.dp)
@@ -199,13 +201,36 @@ internal fun YumaToolbar(song: Song, panel: Boolean, lyrics: Boolean, glass: Boo
         Box(key.clickable(onClick = dismiss), contentAlignment = Alignment.Center) {
             Icon(Icons.Rounded.KeyboardArrowDown, "Collapse", tint = Color.White, modifier = Modifier.size(28.dp))
         }
-        Column(Modifier.weight(1f).padding(horizontal = 10.dp).clickable(onClick = origin),
+    if (!panel && changeMode != null) {
+        Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+            Row(Modifier.clip(CircleShape).background(Color.Black.copy(alpha = 0.34f))
+                .glassRim(CircleShape).padding(3.dp)) {
+                for (isVideo in listOf(false, true)) {
+                    val active = isVideo == video
+                    val fill by animateColorAsState(if (active) Color.White.copy(alpha = 0.24f)
+                        else Color.Transparent, tween(180), label = "Media mode")
+                    Box(Modifier.widthIn(min = 68.dp).height(36.dp).clip(CircleShape)
+                        .background(fill).semantics { selected = active }
+                        .clickable(enabled = !active && !switching, onClick = changeMode),
+                        contentAlignment = Alignment.Center) {
+                        if (switching && !active) CircularProgressIndicator(Modifier.size(16.dp),
+                            color = Color.White, strokeWidth = 2.dp)
+                        else Text(if (isVideo) "Video" else "Music", color = Color.White,
+                            fontWeight = if (active) FontWeight.Bold else FontWeight.Medium, fontSize = 13.sp)
+                    }
+                }
+            }
+        }
+    } else Column(Modifier.weight(1f).padding(horizontal = 10.dp).clickable(onClick = origin),
             horizontalAlignment = Alignment.CenterHorizontally) {
             Text(if (lyrics) "Lyrics" else if (panel) "Up Next" else "Now Playing", color = Color.White, fontSize = 14.sp,
                 fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (showStatus && !panel) Text(song.albumName?.takeIf { it.isNotBlank() } ?: "Music ♫",
                 color = Color.White.copy(alpha = 0.82f), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
+    if (!panel) Box(key.clickable(onClick = queue), contentAlignment = Alignment.Center) {
+        Icon(Icons.Rounded.QueueMusic, "Up Next", tint = Color.White)
+    }
         Box(key.clickable(onClick = menu), contentAlignment = Alignment.Center) {
             Icon(Icons.Rounded.MoreVert, stringResource(Res.string.more), tint = Color.White)
         }

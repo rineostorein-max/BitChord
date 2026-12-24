@@ -2731,6 +2731,17 @@ private fun BitChordApp(
                         partyState.inParty -> showQueueNotice(versionContext.getString(R.string.version_switch_in_party))
                         activeController == null || activeController.currentMediaItem?.mediaId != song.videoId ||
                             switchingAudioVersion -> Unit
+                        song.isVideo || convertedVideoId == song.videoId -> {
+                            val audio = convertedFromAudio
+                            if (audio != null && convertedVideoId == song.videoId) {
+                                convertedFromAudio = null
+                                convertedVideoId = null
+                                keepVideoId = null
+                                activeController.swapToVersion(audio)
+                            } else {
+                                scope.launch { switchToMusicOnly(song, pauseWhileResolving = false) }
+                            }
+                        }
                         original != null && convertedAudioId == song.videoId -> {
                             keepVideoId = original.videoId
                             convertedFromVideo = null
@@ -3812,6 +3823,10 @@ private fun BitChordApp(
                                     contentPadding = listPadding,
                                 )
                                 TAB_SEARCH -> SearchScreen(
+                        modifier = if (glassActive && darkTheme) Modifier.background(
+                            remember { androidx.compose.ui.graphics.Brush.linearGradient(
+                                listOf(Color(0xFF33466A), Color(0xFF191F32), Color(0xFF080911), Color.Black))
+                            }) else Modifier,
                                     query = query,
                                     onQueryChange = viewModel::onQueryChange,
                                     filter = filter,
@@ -3946,7 +3961,12 @@ private fun BitChordApp(
                                     // The settings page's own two-state selector, so the
                                     // app has one look for "pick one of these".
                                     sourceSwitcher = {
-                                        SegmentedControl(
+                            if (glassActive) FreedomSearchSources(
+                                labels = listOf(stringResource(R.string.search_source_youtube),
+                                    stringResource(R.string.library), stringResource(R.string.search_source_addons)),
+                                selected = searchSource.ordinal,
+                                choose = { onSearchSourceChange(SearchSource.entries[it]) },
+                            ) else SegmentedControl(
                                             options = listOf(
                                                 stringResource(R.string.search_source_youtube),
                                                 stringResource(R.string.library),

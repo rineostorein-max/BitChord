@@ -7,6 +7,9 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -255,8 +258,7 @@ private fun MusicVideoQualityUi.selected(): Int? =
 @Composable
 private fun VideoQualityBox(onClick: () -> Unit) {
     val quality by PlayerPlatform.host.musicVideoQuality.collectAsStateWithLifecycle()
-    if (quality.heights.size < 2) return
-    val label = quality.selected()?.let(::videoQualityLabel) ?: "Auto"
+    val label = if (quality.held == null) "Auto" else quality.selected()?.let(::videoQualityLabel) ?: "Auto"
     Box(
         modifier = Modifier
             .height(30.dp)
@@ -290,7 +292,8 @@ private fun VideoQualityBox(onClick: () -> Unit) {
  * now on — for the next video too, where that video has it.
  */
 @Composable
-internal fun VideoQualitySheet(hazeState: HazeState, onDismiss: () -> Unit) {
+internal fun VideoQualitySheet(hazeState: HazeState, onDismiss: () -> Unit,
+    fullscreen: Boolean = false, toggleFullscreen: (() -> Unit)? = null) {
     val quality by PlayerPlatform.host.musicVideoQuality.collectAsStateWithLifecycle()
     val selected = quality.selected()
     PlayerDrawer(
@@ -299,9 +302,15 @@ internal fun VideoQualitySheet(hazeState: HazeState, onDismiss: () -> Unit) {
         onDismiss = onDismiss,
     ) {
         Column(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
+            if (toggleFullscreen != null) {
+                QualityRow(if (fullscreen) "Exit fullscreen" else "Fullscreen", null, false) {
+                    onDismiss()
+                    toggleFullscreen()
+                }
+            }
             QualityRow(
                 name = stringResource(Res.string.video_quality_auto),
                 detail = if (quality.held == null) selected?.let(::videoQualityLabel) else null,
@@ -310,10 +319,10 @@ internal fun VideoQualitySheet(hazeState: HazeState, onDismiss: () -> Unit) {
                 PlayerPlatform.host.setMusicVideoQuality(null)
                 onDismiss()
             }
-            quality.heights.forEach { height ->
+            quality.heights.filter { it > 0 }.distinct().sortedDescending().forEach { height ->
                 QualityRow(
                     name = videoQualityLabel(height),
-                    detail = "${height}p",
+                    detail = "${height}p".takeUnless { it == videoQualityLabel(height) },
                     active = quality.held != null && selected == height,
                 ) {
                     PlayerPlatform.host.setMusicVideoQuality(height)

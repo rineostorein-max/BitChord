@@ -1,5 +1,6 @@
 package com.music.bitchord
 
+import com.music.bitchord.ui.components.freedomLens
 import com.music.bitchord.ui.components.LocalAppBackdrop
 import com.music.bitchord.ui.components.LocalLiquidGlassEnabled
 import com.music.bitchord.ui.components.isGlassSupported
@@ -7,6 +8,10 @@ import com.music.bitchord.ui.components.liquidGlass
 import com.music.bitchord.ui.components.topBarHeight
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.draw.blur
 import com.music.bitchord.ui.components.backdrop.backdrops.rememberLayerBackdrop
 import com.music.bitchord.ui.components.backdrop.backdrops.layerBackdrop
@@ -426,7 +431,7 @@ private fun Modifier.enterLibraryGlass(): Modifier {
 private fun RowScope.LibraryButton(icon: ImageVector, title: String, action: () -> Unit) {
     val shape = RoundedCornerShape(percent = 50)
     val surface = if (LocalLiquidGlassEnabled.current && isGlassSupported())
-        Modifier.liquidGlass(shape)
+        Modifier.freedomLens(shape)
     else Modifier.libraryGlass(32)
     Row(Modifier.weight(1f).heightIn(min = 56.dp).then(surface).clip(shape).clickable(onClick = action)
         .padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically,
@@ -481,7 +486,7 @@ internal fun FreedomLibrary(state: LazyListState, padding: PaddingValues, open: 
                     items(lists, key = { it.id }) { row ->
                         var expanded by remember { mutableStateOf(false) }
                         val thumb = remember(row, revision) { art.getString(row.id, null) ?: row.first }
-                        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).libraryGlass(18)
+                        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).libraryGlass(18, bright = true)
                             .clickable { open(ShelfItem(row.title, row.size.toString(), thumb, null, row.id)) }
                             .padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                             LibraryArt(thumb)
@@ -632,5 +637,41 @@ internal fun FreedomTracks(section: String, padding: PaddingValues, back: (() ->
     if (back != null) CompositionLocalProvider(LocalAppBackdrop provides backdrop) {
         LibraryHeader(section, back)
     }
+    }
+}
+
+@Composable
+internal fun FreedomSearchSources(labels: List<String>, selected: Int, choose: (Int) -> Unit) {
+    val shape = RoundedCornerShape(50)
+    val backdrop = rememberLayerBackdrop()
+    val reduced by com.music.bitchord.data.settings.AppSettings.reduceAnimation.collectAsState()
+    val target = selected.toFloat()
+    val position = animateFloatAsState(target, animationSpec = if (reduced) tween(0)
+        else spring(dampingRatio = 0.88f, stiffness = 345f), label = "Source lens")
+    Box(Modifier.fillMaxWidth().height(46.dp).clip(shape)) {
+        // The source selector is inside the page capture. Use its own layer to avoid recursion.
+        Box(Modifier.matchParentSize().layerBackdrop(backdrop)
+            .background(if (com.music.bitchord.ui.components.glassContentColor() == Color.White) libraryWash() else Brush.linearGradient(
+                listOf(Color(0xFFCFDEF7), Color.White, Color(0xFFD9E8FF)))))
+        CompositionLocalProvider(LocalAppBackdrop provides backdrop) {
+            BoxWithConstraints(Modifier.fillMaxSize().freedomLens(shape).padding(4.dp)) {
+                val step = maxWidth / labels.size
+                Box(Modifier.width(step).fillMaxHeight()
+                    .offset { androidx.compose.ui.unit.IntOffset((step.toPx() * position.value).toInt(), 0) }
+                    .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.16f), shape)
+                    .border(0.7.dp, Color.White.copy(alpha = 0.30f), shape))
+                Row(Modifier.fillMaxSize()) {
+                    labels.forEachIndexed { i, label ->
+                        Box(Modifier.weight(1f).fillMaxHeight().clip(shape)
+                            .selectable(selected == i, role = Role.Tab) { choose(i) },
+                            contentAlignment = Alignment.Center) {
+                            Text(label, color = MaterialTheme.colorScheme.onSurface,
+                                fontSize = 13.sp, fontWeight = if (i == selected) FontWeight.Bold else FontWeight.Medium,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                }
+            }
+        }
     }
 }

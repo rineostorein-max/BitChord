@@ -446,7 +446,8 @@ private fun AccessoryPill(content: @Composable () -> Unit) {
         modifier = Modifier
             .fillMaxWidth()
             .height(TOP_CONTROL_SIZE)
-            .then(artworkPageSurface(CircleShape, null)),
+            .then(if (LocalLiquidGlassEnabled.current && isGlassSupported())
+                Modifier.freedomLens(CircleShape) else artworkPageSurface(CircleShape, null)),
     ) {
         CompositionLocalProvider(LocalSearchFieldOnSurface provides true, content = content)
     }

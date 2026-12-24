@@ -2062,7 +2062,7 @@ internal fun LyricsPanel(
         } else {
             Box(empty, contentAlignment = Alignment.Center) {
                 Text(
-                    text = stringResource(Res.string.no_lyrics_for_track),
+                    text = "No Lyrics",
                     style = MaterialTheme.typography.titleMedium,
                     color = Color.White.copy(alpha = 0.6f),
                 )
@@ -3317,7 +3317,7 @@ internal fun FreedomLyricPreview(
     } else sung.firstOrNull()
     val label = line?.text?.trim() ?: if (loading) "Loading lyrics…" else "No Lyrics"
     Box(Modifier.fillMaxWidth()
-        .clickable(enabled = line != null, onClick = onExpand)
+        .clickable(enabled = !loading || line != null, onClick = onExpand)
         .padding(horizontal = 12.dp, vertical = 8.dp), contentAlignment = Alignment.Center) {
         Text(text = label, style = TextStyle(fontSize = 20.sp, lineHeight = 28.sp,
             fontWeight = FontWeight.SemiBold).forMalayalam(label).copy(fontSize = 20.sp, lineHeight = 30.sp),

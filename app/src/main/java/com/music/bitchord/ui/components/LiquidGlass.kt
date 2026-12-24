@@ -263,3 +263,18 @@ fun Modifier.liquidGlass(
         backdropScale = resolutionScale,
     )
 }
+
+// Shared dock material for the search field, library tiles and player capsule.
+// YumaPlayer ScaffoldShell / NavigationToolbarBridge (MuwMix, GPL-3.0):
+// use the host backdrop and keep the edge treatment independent of blur.
+@Composable
+internal fun Modifier.freedomLens(shape: CornerBasedShape): Modifier {
+    val light = MaterialTheme.colorScheme.surface.luminance() > 0.5f
+    val rim = if (light) Color.Black else Color.White
+    val wash = androidx.compose.ui.graphics.Brush.verticalGradient(
+        listOf(Color.White.copy(alpha = 0.105f), Color.Transparent, rim.copy(alpha = 0.035f)))
+    return liquidGlass(shape, surfaceTint = if (light) Color(0x80F9FAFF) else Color(0x58121A2C))
+        .clip(shape).background(wash)
+        .border(0.7.dp, androidx.compose.ui.graphics.Brush.linearGradient(listOf(
+            rim.copy(alpha = 0.28f), rim.copy(alpha = 0.055f), rim.copy(alpha = 0.19f))), shape)
+}

@@ -1060,6 +1060,7 @@ fun NowPlayingScreen(
     // A music video plays its own picture where the sleeve is — see
     // [MusicVideoSurface] — and takes the place of any animated cover.
     val videoMode = showsMusicVideo(song)
+    val versionAligning by PlayerSettings.versionAlignmentInProgress.collectAsStateWithLifecycle()
     // Square video thumbnails: the picture takes the sleeve's own slot, cropped
     // to it, in place of the full-width box at the video's shape.
     val squareVideo = videoMode && VideoThumbnails.square
@@ -1921,6 +1922,8 @@ fun NowPlayingScreen(
         if (showVideoQuality) {
             VideoQualitySheet(
                 hazeState = playerHaze,
+                fullscreen = videoFullscreen,
+                toggleFullscreen = { if (videoFullscreen) exitFullscreen() else enterFullscreen() },
                 onDismiss = { showVideoQuality = false },
             )
         }
@@ -2285,7 +2288,6 @@ fun NowPlayingScreen(
         overlays = playerOverlays,
     ) {
         if (videoFullscreen) {
-            val versionAligning by PlayerSettings.versionAlignmentInProgress.collectAsStateWithLifecycle()
             val transitionWindow by PlayerSettings.smartTransitionWindow.collectAsStateWithLifecycle()
             Box(modifier = Modifier.fillMaxSize().then(dockHost)) {
                 FullscreenVideoPlayer(
@@ -2343,7 +2345,6 @@ fun NowPlayingScreen(
                 animationSpec = tween(durationMillis = ARTWORK_SCALE_DURATION_MS, easing = ArtworkScaleEasing),
                 label = "landscapeArtworkScale",
             )
-            val versionAligning by PlayerSettings.versionAlignmentInProgress.collectAsStateWithLifecycle()
             val transitionWindow by PlayerSettings.smartTransitionWindow.collectAsStateWithLifecycle()
             val panelOpen = lyricsOpen || queueOpen
 
@@ -2603,7 +2604,7 @@ fun NowPlayingScreen(
                         LandscapeLyricsPane(
                             hasLyrics = lyricsTranslation.displayedLyrics.isNotEmpty(),
                             placeholder = if (lyricsUnavailable) {
-                                stringResource(Res.string.lyrics_not_available)
+                            "No Lyrics"
                             } else {
                                 lyricsLoadingText
                             },
@@ -3157,7 +3158,11 @@ fun NowPlayingScreen(
                         // its setting, the strip stays and still closes the sheet.
                     YumaToolbar(song, queueOpen, false, yumaGlass, !hideSongStatus,
                         dismiss = { if (queueOpen) toggleQueue() else onMinimize() },
-                        menu = onOpenMenu, origin = openPlaybackOrigin)
+                        menu = onOpenMenu, origin = openPlaybackOrigin, queue = toggleQueue,
+                        video = videoMode, switching = audioVersionSwitching || versionAligning || mixing,
+                        changeMode = onRequestVideo?.takeUnless {
+                            song.videoId.startsWith("file:") || song.videoId.startsWith("content:")
+                        })
                     }
 
                     // The queue measures against this host, not the shrinking space
@@ -3272,7 +3277,6 @@ fun NowPlayingScreen(
                     // half (fetch + measure); [audioVersionSwitching] is the resolve.
                     // Both named here, so there is no frame of the switch with nothing
                     // on screen saying the player is still working.
-                    val versionAligning by PlayerSettings.versionAlignmentInProgress.collectAsStateWithLifecycle()
                     val versionSwitching = versionAligning || audioVersionSwitching
                     // Height the artwork block below turns out not to need, spent by the
                     // controls at the foot of the screen. Filled in from inside the box,
@@ -4011,11 +4015,18 @@ fun NowPlayingScreen(
                                                 bannerShown()
                                             }
                                         },
-                                    // Under the stats, or in their place with them off.
-                                    bestPart = { if (!videoMode && !mixing && !lyricsOpen && !queueOpen && onRequestVideo != null &&
-                                    !song.videoId.startsWith("file:") && !song.videoId.startsWith("content:")) {
-                                    YumaVideoAction(audioVersionSwitching, onRequestVideo)
-                                } },
+                                            bestPart = {
+                                                if (!videoMode && !lyricsOpen && !queueOpen && !hideSongStatus &&
+                                                    !song.videoId.startsWith("file:") && !song.videoId.startsWith("content:")) {
+                                                    Text(song.albumName?.takeIf { it.isNotBlank() } ?: "Now Playing",
+                                                        color = Color.White, fontSize = 12.sp, maxLines = 1,
+                                                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                                        modifier = Modifier.clip(RoundedCornerShape(50))
+                                                            .background(Color.Black.copy(alpha = 0.48f))
+                                                            .clickable(onClick = openPlaybackOrigin)
+                                                            .padding(horizontal = 12.dp, vertical = 7.dp))
+                                                }
+                                            },
                                 )
                             }
                         }
@@ -4403,7 +4414,11 @@ fun NowPlayingScreen(
                                         } else {
                                             0f
                                         }
-                                    },
+                                    }.then(if (queuePanelVisible && yumaGlass) {
+                                        val shape = RoundedCornerShape(24.dp)
+                                        Modifier.clip(shape).glassFrost(playerHaze, flat = frostOff || queueDragging)
+                                            .glassRim(shape).padding(horizontal = 10.dp, vertical = 6.dp)
+                                    } else Modifier),
                             ) {
                                 InlineQueue(
                                     queue = queue,
@@ -4450,9 +4465,8 @@ fun NowPlayingScreen(
                         // (see [LyricsPanel]'s bottom-half tap), so nothing brings the
                         // player back under somebody choosing lines.
                         visible = !lyricPicker.picking &&
-                            (!lyricsOpen || lyricsControlsOpen) &&
                             (!queueOpen || (queueControlsOpen && !queueSelection.active)) &&
-                            (!spotifyCanvasPresentation || spotifyCanvasControlsOpen || mixing),
+                            (lyricsOpen || !spotifyCanvasPresentation || spotifyCanvasControlsOpen || mixing),
                         reveal = playerDeckReveal,
                         // Back to the main player from lyrics or the queue with the
                         // deck stood down: the sleeve is about to come back out, so
@@ -4478,7 +4492,9 @@ fun NowPlayingScreen(
                             .fillMaxWidth(),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
-                    if (lyricsOpen) {
+                                // Keep transport pinned when the optional lyric tools fade.
+                                if (!lyricsOpen || lyricsControlsOpen) {
+                                if (lyricsOpen) {
                         LyricsStatusWithChange(status = lyricsTranslation.status,
                             onStatusClick = { showLyricsProviders = true },
                             modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp))
@@ -4507,6 +4523,7 @@ fun NowPlayingScreen(
                                 .padding(horizontal = 8.dp),
                         )
                     }
+                                }
 
                     val transport: @Composable () -> Unit = {
                     YumaTransport(

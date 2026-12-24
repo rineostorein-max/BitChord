@@ -641,7 +641,7 @@ internal fun InlineQueue(
                     RepeatModes.ALL -> Res.string.queue_from_autoplay_repeat_all
                     RepeatModes.ONE -> Res.string.queue_from_autoplay_repeat_one
                     else -> Res.string.queue_from_autoplay
-                })
+                }).let { if (primary && headerRepeatMode == RepeatModes.OFF) "From AutoPlay" else it }
                 null -> stringResource(if (nowPlaying != null && headerAutoplayEnabled && headerRepeatMode == RepeatModes.ALL) {
                     Res.string.queue_from_autoplay_repeat_all
                 } else Res.string.queue_is_empty)
@@ -1065,7 +1065,7 @@ private fun QueueSourceHeading(
         Column {
             if (primary) {
                 QueueHeadingText(
-                    text = stringResource(Res.string.queue_continue_playing),
+                    text = "Continue Playing",
                     width = width,
                     // The title's weight at the subtitle's size, so the two read as one block.
                     style = MaterialTheme.typography.titleLarge.copy(
@@ -1533,7 +1533,10 @@ private fun InlineQueueRow(
     Row(
         modifier = modifier
             .fillMaxWidth()
+            .padding(vertical = 2.dp)
             .clip(RoundedCornerShape(14.dp))
+            .background(remember { Brush.linearGradient(listOf(
+                Color.White.copy(alpha = 0.105f), Color.White.copy(alpha = 0.035f))) })
             .background(if (lifted || selectionChecked == true) Color.White.copy(alpha = 0.16f) else Color.Transparent)
             // Disabled rather than ignored: a tap that ripples and then does
             // nothing reads as the app having missed it.

@@ -357,8 +357,8 @@ internal class GlassPillMotion(
     }
 
     private companion object {
-        const val TRAVEL_STIFFNESS = 280.0
-        const val TRAVEL_DAMPING = 31.4
+        const val TRAVEL_STIFFNESS = 345.0
+        const val TRAVEL_DAMPING = 33.0
 
         /** Damping ratio 0.6 across, 0.7 down, so width overshoots a shade further. */
         const val LIFT_STIFFNESS = 250.0
@@ -547,7 +547,8 @@ internal fun GlassSelectionPill(
                     lens(
                         refractionHeight = LENS_HEIGHT.toPx() * motion.glassPresence,
                         refractionAmount = LENS_AMOUNT.toPx() * motion.material,
-                        chromaticAberration = true,
+                        depthEffect = true,
+                    chromaticAberration = true,
                     )
                 }
             },
@@ -567,7 +568,7 @@ internal fun GlassSelectionPill(
 private fun rimOf(presence: Float): Float = ((presence - 0.45f) / 0.55f).coerceIn(0f, 1f)
 
 private val LENS_HEIGHT = 12.dp
-private val LENS_AMOUNT = 14.dp
+private val LENS_AMOUNT = 16.dp
 
 private val PILL_SHADOW = Shadow(
     radius = 12.dp,
