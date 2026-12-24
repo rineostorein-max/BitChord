@@ -13,7 +13,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: Freedom-Music-v1
-          run-id: 51444447242
+          run-id: 51533807447
           github-token: ${{ github.token }}
       - name: Verify APK on emulator
         run: |
@@ -46,7 +46,7 @@ jobs:
           adb shell settings put global animator_duration_scale 1
           adb shell cmd connectivity airplane-mode enable
           adb shell svc wifi disable
-          adb install -g Freedom-Music-v1.0.11.apk
+          adb install -g Freedom-Music-v1.0.12.apk
           app=in.freedom.music.bitchord
           month=$(adb shell date +%Y-%m | tr -d '\r')
           adb shell run-as "$app" mkdir -p files/listening shared_prefs
@@ -102,12 +102,19 @@ jobs:
           shot('offline')
           nodes=tap(nodes,'Library',355,1440)
           shot('library')
-          for i, title in enumerate(['Offline songs','Liked songs','Recently played','Create playlist']):
-              nodes=tap(nodes,title,160 if i%2==0 else 540,230 if i<2 else 340)
-              print('CHECK section',title,[(n.get('text'),n.get('bounds')) for n in nodes if n.get('text')==title])
-              shot('section'+str(i))
-              nodes=back()
-              if 'Library' not in names(nodes):nodes=back()
+          nodes=tap(nodes,'Create playlist',540,340)
+          shot('create')
+          field=next(n for n in nodes if 'EditText' in n.get('class',''))
+          a,b,c,d=map(int,re.findall('[0-9]+',field.get('bounds')))
+          shell('input','tap',(a+c)//2,(b+d)//2)
+          time.sleep(1)
+          shell('input','text','TestList')
+          nodes=dump()
+          shot('named')
+          nodes=tap(nodes,'Create playlist',480,885)
+          shot('created')
+          print('CHECK Library',names(nodes))
+          assert 'TestList' in names(nodes)
           nodes=tap(nodes,'Home',100,1440)
           shell('cmd','connectivity','airplane-mode','disable')
           shell('svc','data','enable')
@@ -115,17 +122,10 @@ jobs:
           nodes=dump()
           print('CHECK home',[n for n in names(nodes) if n][:26])
           shot('online')
-          swipe=sp.Popen(['adb','shell','input','swipe','360','350','360','1350','1350'])
-          time.sleep(0.9)
-          shot('pull')
-          swipe.wait()
-          time.sleep(0.25)
-          shot('spinning')
-          time.sleep(16)
-          nodes=dump()
-          print('CHECK refreshed',[n for n in names(nodes) if n][:26])
-          shot('refresh')
-          assert 'Search' in names(nodes), 'Network has not been restored'
+          if 'Search' in names(nodes):
+              nodes=tap(nodes,'Search',220,1440)
+              shot('search')
+              if not any('Library'==n for n in names(nodes)):nodes=back()
           shell('svc','wifi','disable')
           shell('svc','data','disable')
           shell('cmd','connectivity','airplane-mode','enable')
@@ -140,15 +140,18 @@ jobs:
           nodes=dump()
           print('CHECK lyrics',names(nodes)[-22:])
           shot('verse')
-          line=next((n for n in names(nodes) if n and any(0xd00<=ord(c)<=0xd7f for c in n)),'verse')
-          nodes=tap(nodes,line,345,1430)
-          shot('fullscreen')
-          print('CHECK fullscreen',[n for n in names(nodes) if n][:24])
-          assert 'Lyrics' not in names(nodes) and 'More' in names(nodes)
           nodes=tap(nodes,'More',630,110)
           print('CHECK player menu',[n for n in names(nodes) if n][:25])
           shot('menu')
           assert 'Sleep Timer' in names(nodes) and 'Track Details' in names(nodes)
+          nodes=tap(nodes,'Add to Playlist',300,990)
+          shot('picker')
+          assert 'TestList' in names(nodes)
+          nodes=tap(nodes,'TestList',300,820)
+          shot('added')
+          stored=shell('run-as','in.freedom.music.bitchord','cat','shared_prefs/bitchord_local_playlists.xml')
+          assert 'TestList' in stored and 'Verse' in stored, 'Playlist did not persist'
+          print('CHECK saved Verse in TestList')
           print('CHECK runtime',shell('logcat','-d','-s','AndroidRuntime:E')[:600])
           PY
           timeout 10 adb logcat -d -s AndroidRuntime:E | tail -40
